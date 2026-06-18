@@ -3,8 +3,8 @@ import numpy as np
 
 from transformer import *
 
-TEST_BATCH_SIZE = 5
-TEST_N_CLASSES = 3
+TEST_BATCH_SIZE = 32
+TEST_N_CLASSES = 10
 
 def calculate_numerical_gradients(grads, input, to_change, labels, fn_forward):
 	# Numerical gradients
@@ -28,7 +28,6 @@ def calculate_numerical_gradients(grads, input, to_change, labels, fn_forward):
 			to_change[i, j] = true_value
 	
 	return n_grad
-
 
 class CrossEntropyWithSoftmaxTest(unittest.TestCase):
 	def setUp(self):
@@ -57,7 +56,7 @@ class CrossEntropyWithSoftmaxTest(unittest.TestCase):
 
 class LinearTest(unittest.TestCase):
 	def setUp(self):
-		self.input_units = 10
+		self.input_units = 256
 		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
 		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
 
@@ -74,8 +73,6 @@ class LinearTest(unittest.TestCase):
 		self.assertGreaterEqual(self.forward(self.inputs, self.labels), 0)
 	
 	def test_backwards(self):
-		epsilon = 1e-3
-
 		# Analytical gradients
 		self.forward(self.inputs, self.labels)
 		grads = self.loss_function.backward(self.labels)
@@ -92,6 +89,51 @@ class LinearTest(unittest.TestCase):
 		# Testing biases gradients numerically
 		n_grad_bias = calculate_numerical_gradients(grad_bias, self.inputs, self.linear_function.bias, self.labels, self.forward)
 		self.assertTrue(np.isclose(grad_bias, n_grad_bias).all())
+
+class FeedForwardNetworkTest(unittest.TestCase):
+	def setUp(self):
+		self.input_units = 256
+		self.hidden_units = 256
+		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
+		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
+
+		self.ffn = FeedForwardNetwork(self.input_units, self.hidden_units, TEST_N_CLASSES)
+		self.loss_function = CrossEntropyWithSoftmax()
+	
+	def forward(self, inputs, labels):
+		out = self.ffn.forward(inputs)
+		loss = self.loss_function.forward(out, labels)
+		return np.sum(loss)
+	
+	def test_forward(self):
+		# Make sure loss is positive (untrained so it should be)
+		self.assertGreaterEqual(self.forward(self.inputs, self.labels), 0)
+	
+	def test_backwards(self):
+		# Analytical gradients
+		self.forward(self.inputs, self.labels)
+		grads = self.loss_function.backward(self.labels)
+		grad_out, grad_weights_W1, grad_bias_B1 = self.ffn.backward(grads)
+
+		# Testing output gradients numerically
+		n_grad_out = calculate_numerical_gradients(grad_out, self.inputs, self.inputs, self.labels, self.forward)
+		self.assertTrue(np.isclose(grad_out, n_grad_out).all())
+
+		# Testing weights gradients numerically
+		n_grad_weights_w1 = calculate_numerical_gradients(grads=grad_weights_W1,
+													   input=self.inputs, 
+													   to_change=self.ffn.linear1.weights,
+													   labels=self.labels, 
+													   fn_forward=self.forward)
+		self.assertTrue(np.isclose(grad_weights_W1, n_grad_weights_w1).all())
+
+		# Testing bias gradients numerically
+		n_grad_bias_w1 = calculate_numerical_gradients(grads=grad_bias_B1,
+													   input=self.inputs, 
+													   to_change=self.ffn.linear1.bias,
+													   labels=self.labels, 
+													   fn_forward=self.forward)
+		self.assertTrue(np.isclose(grad_bias_B1, n_grad_bias_w1).all())
 
 if __name__ == "__main__":
 	unittest.main()

@@ -49,3 +49,23 @@ class ReLU:
 	
 	def backward(self, prev_grads):
 		return np.maximum(0, np.sign(self.inputs)) * prev_grads
+
+class FeedForwardNetwork:
+	def __init__(self, input_units, hidden_units, output_units):
+		self.linear1 = Linear(input_units, hidden_units)
+		self.activation = ReLU()
+		self.linear2 = Linear(hidden_units, output_units)
+	
+	def forward(self, inputs):
+		x = self.linear1.forward(inputs)
+		x = self.activation.forward(x)
+		x = self.linear2.forward(x)
+
+		return x
+	
+	def backward(self, prev_grads):
+		dx, _, _   = self.linear2.backward(prev_grads)
+		dx = self.activation.backward(dx)
+		dx, dL_dW1, dL_dB1 = self.linear1.backward(dx)
+
+		return dx, dL_dW1, dL_dB1
