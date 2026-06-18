@@ -13,13 +13,31 @@ class CrossEntropyWithSoftmax:
 		self.softmax_out = softmax_out
 
 		# Cross-entropy loss (assuming one-hot encoding) per sample
-		loss = -np.sum((np.log(softmax_out + 1e-9) * labels), axis=-1, keepdims=True)
+		loss = -np.sum((np.log(softmax_out + 1e-9) * labels)) / logits.shape[0]
 
 		return loss
 	
 	def backward(self, labels):
+		batch_size = labels.shape[0]
 		# Analytically derived gradient of cross entropy + softmax combined
-		return self.softmax_out - labels
+		return (self.softmax_out - labels) / batch_size
+
+class Linear:
+	def __init__(self, input_units, output_units):
+		self.weights = np.random.randn(input_units, output_units) * np.sqrt(2/input_units) # He initialization
+		self.bias = np.zeros((1, output_units))
+		self.inputs = None
+	
+	def forward(self, inputs):
+		self.inputs = inputs
+		return inputs @ self.weights + self.bias
+	
+	def backward(self, prev_grads):
+		dL_dA = prev_grads @ self.weights.T
+		dL_dW = self.inputs.T @ prev_grads
+		dL_dB = np.sum(prev_grads, axis=0, keepdims=True)
+
+		return dL_dA, dL_dW, dL_dB
 
 class ReLU:
 	def __init__(self):

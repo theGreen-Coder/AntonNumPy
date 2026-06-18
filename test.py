@@ -3,8 +3,32 @@ import numpy as np
 
 from transformer import *
 
-TEST_BATCH_SIZE = 32
-TEST_N_CLASSES = 5
+TEST_BATCH_SIZE = 5
+TEST_N_CLASSES = 3
+
+def calculate_numerical_gradients(grads, input, to_change, labels, fn_forward):
+	# Numerical gradients
+	n_grad = np.zeros_like(grads)
+	epsilon = 1e-5
+
+	for i in range(grads.shape[0]):
+		for j in range(grads.shape[1]):
+			true_value = to_change[i, j]
+
+			to_change[i, j] = true_value + epsilon
+			grad_plus = fn_forward(input, labels)
+
+			to_change[i, j] = true_value - epsilon
+			grad_minus = fn_forward(input, labels)
+
+			tmp_grad = (grad_plus - grad_minus) / (2*epsilon)
+
+			n_grad[i,j] = tmp_grad.item()
+
+			to_change[i, j] = true_value
+	
+	return n_grad
+
 
 class CrossEntropyWithSoftmaxTest(unittest.TestCase):
 	def setUp(self):
@@ -19,35 +43,55 @@ class CrossEntropyWithSoftmaxTest(unittest.TestCase):
 		# Make sure loss is positive (untrained so it should be)
 		self.assertGreaterEqual(batch_loss, 0)
 	
-	def test_backwards(self):
-		epsilon = 1e-5
-
+	def test_backward(self):
 		loss_function = CrossEntropyWithSoftmax()
 		loss_function.forward(self.logits, self.labels)
 
 		# Analytical gradients
-		analytical_grads = loss_function.backward(self.labels)
+		grads = loss_function.backward(self.labels)
 
-		# Numerical gradients
-		numerical_grad = np.zeros_like(analytical_grads)
+		n_grad = calculate_numerical_gradients(grads, self.logits, self.logits, self.labels, loss_function.forward)
+		
+		self.assertTrue(np.isclose(grads, n_grad).all())
+		self.assertEqual(grads.shape, (TEST_BATCH_SIZE, TEST_N_CLASSES))
 
-		for i in range(TEST_BATCH_SIZE):
-			for j in range(TEST_N_CLASSES):
-				true_value = self.logits[i, j]
+class LinearTest(unittest.TestCase):
+	def setUp(self):
+		self.input_units = 10
+		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
+		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
 
-				self.logits[i, j] = true_value + epsilon
-				grad_plus = loss_function.forward(self.logits, self.labels)[i]
+		self.linear_function = Linear(self.input_units, TEST_N_CLASSES)
+		self.loss_function = CrossEntropyWithSoftmax()
+	
+	def forward(self, inputs, labels):
+		out = self.linear_function.forward(inputs)
+		loss = self.loss_function.forward(out, labels)
+		return np.sum(loss)
+	
+	def test_forward(self):
+		# Make sure loss is positive (untrained so it should be)
+		self.assertGreaterEqual(self.forward(self.inputs, self.labels), 0)
+	
+	def test_backwards(self):
+		epsilon = 1e-3
 
-				self.logits[i, j] = true_value - epsilon
-				grad_minus = loss_function.forward(self.logits, self.labels)[i]
+		# Analytical gradients
+		self.forward(self.inputs, self.labels)
+		grads = self.loss_function.backward(self.labels)
+		grad_out, grad_weights, grad_bias = self.linear_function.backward(grads)
 
-				tmp_grad = (grad_plus - grad_minus) / (2*epsilon)
+		# Testing output gradients numerically
+		n_grad_out = calculate_numerical_gradients(grad_out, self.inputs, self.inputs, self.labels, self.forward)
+		self.assertTrue(np.isclose(grad_out, n_grad_out).all())
 
-				numerical_grad[i,j] = tmp_grad.item()
+		# Testing weights gradients numerically
+		n_grad_weights = calculate_numerical_gradients(grad_weights, self.inputs, self.linear_function.weights, self.labels, self.forward)
+		self.assertTrue(np.isclose(grad_weights, n_grad_weights).all())
 
-				self.logits[i, j] = true_value
-
-		self.assertTrue(np.isclose(analytical_grads, numerical_grad).all())
+		# Testing biases gradients numerically
+		n_grad_bias = calculate_numerical_gradients(grad_bias, self.inputs, self.linear_function.bias, self.labels, self.forward)
+		self.assertTrue(np.isclose(grad_bias, n_grad_bias).all())
 
 if __name__ == "__main__":
 	unittest.main()
