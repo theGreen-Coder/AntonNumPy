@@ -69,3 +69,41 @@ class FeedForwardNetwork:
 		dx, dL_dW1, dL_dB1 = self.linear1.backward(dx)
 
 		return dx, dL_dW1, dL_dB1
+
+class LayerNorm:
+	def __init__(self, input_dim):
+		# Parameters
+		self.input_dim = input_dim
+		self.gain = np.ones((1, input_dim))
+		self.bias = np.zeros((1, input_dim))
+
+		# Things to keep track of
+		self.mean = None
+		self.mu = None
+		self.var = None
+		self.std = None
+		self.out = None
+
+	def forward(self, inputs):
+		epsilon = 1e-5
+		self.mean = (1 / self.input_dim) * np.sum(inputs, axis=-1, keepdims=True)
+		self.mu = inputs - self.mean
+		self.var = (1 / self.input_dim) * np.sum(np.square(self.mu), axis=-1, keepdims=True)
+		self.std = np.sqrt(self.var + epsilon)
+		self.out = self.gain * (self.mu / self.std) + self.bias
+
+		return self.out
+	
+	def backward(self, prev_grads):
+		# Derivation of LayerNorm is kinda tedious and hard
+		# I used https://robotchinwag.com/posts/layer-normalization-deriving-the-gradient-for-the-backward-pass/
+		direct_path = prev_grads * (self.gain / self.std)
+		indirect_path = np.sum(
+					(prev_grads[..., np.newaxis] * 1/(self.input_dim) * (self.gain[..., np.newaxis]) * 
+	  				(1/(self.std[..., np.newaxis]) + (np.expand_dims(self.mu, axis=-1) * np.expand_dims(self.mu, axis=-2))/(np.power(self.std[..., np.newaxis], 3)))),
+			  	axis=-2)
+		dL_dX = direct_path - indirect_path
+		dL_dGain = np.sum(prev_grads * (self.mu / self.std), axis=0, keepdims=True)
+		dL_dB = np.sum(prev_grads, axis=0, keepdims=True)
+
+		return dL_dX, dL_dGain, dL_dB
