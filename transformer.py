@@ -107,3 +107,16 @@ class LayerNorm:
 		dL_dB = np.sum(prev_grads, axis=0, keepdims=True)
 
 		return dL_dX, dL_dGain, dL_dB
+
+class ResidualConnection:
+	def __init__(self, sublayer):
+		self.sublayer = sublayer
+	
+	def forward(self, inputs):
+		return inputs + self.sublayer.forward(inputs)
+	
+	def backward(self, prev_grads, idx=0):
+		sublayer_grads = self.sublayer.backward(prev_grads)
+		if isinstance(sublayer_grads, tuple):
+			return prev_grads + sublayer_grads[idx]
+		return prev_grads + sublayer_grads

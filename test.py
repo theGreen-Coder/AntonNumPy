@@ -7,6 +7,8 @@ np.random.seed(42)
 
 TEST_BATCH_SIZE = 16
 TEST_N_CLASSES = 10
+TEST_INPUT_UNITS = 32
+TEST_HIDDEN_UNITS = 64
 
 def calculate_numerical_gradients(grads, input, to_change, labels, fn_forward):
 	# Numerical gradients
@@ -58,7 +60,7 @@ class CrossEntropyWithSoftmaxTest(unittest.TestCase):
 
 class LinearTest(unittest.TestCase):
 	def setUp(self):
-		self.input_units = 64
+		self.input_units = TEST_INPUT_UNITS
 		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
 		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
 
@@ -94,8 +96,8 @@ class LinearTest(unittest.TestCase):
 
 class FeedForwardNetworkTest(unittest.TestCase):
 	def setUp(self):
-		self.input_units = 32
-		self.hidden_units = 64
+		self.input_units = TEST_INPUT_UNITS
+		self.hidden_units = TEST_HIDDEN_UNITS
 		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
 		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
 
@@ -139,8 +141,8 @@ class FeedForwardNetworkTest(unittest.TestCase):
 
 class LayerNormTest(unittest.TestCase):
 	def setUp(self):
-		self.input_units = 32
-		self.hidden_units = 64
+		self.input_units = TEST_INPUT_UNITS
+		self.hidden_units = TEST_HIDDEN_UNITS
 		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
 		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
 
@@ -190,6 +192,47 @@ class LayerNormTest(unittest.TestCase):
 													   labels=self.labels, 
 													   fn_forward=self.forward)
 		self.assertTrue(np.isclose(grad_bias, n_grad_bias).all())
+
+class AddAndNormTest(unittest.TestCase):
+	def setUp(self):
+		self.input_units = TEST_INPUT_UNITS
+		self.hidden_units = TEST_HIDDEN_UNITS
+		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
+		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
+
+		self.ffn1 = FeedForwardNetwork(self.input_units, self.hidden_units, self.input_units)
+		self.residual = ResidualConnection(sublayer=self.ffn1)
+		self.layer_norm = LayerNorm(input_dim=self.input_units)
+		self.linear1 = Linear(self.input_units, TEST_N_CLASSES)
+		self.loss_function = CrossEntropyWithSoftmax()
+	
+	def forward(self, inputs, labels):
+		out = self.residual.forward(inputs)
+		out = self.layer_norm.forward(out)
+		out = self.linear1.forward(out)
+		loss = self.loss_function.forward(out, labels)
+		return np.sum(loss)
+	
+	def test_forward(self):
+		# Make sure loss is positive (untrained so it should be)
+		self.assertGreaterEqual(self.forward(self.inputs, self.labels), 0)
+	
+	def test_backwards(self):
+		# Analytical gradients
+		self.forward(self.inputs, self.labels)
+		prev_grads = self.loss_function.backward(self.labels)
+		prev_grads, _, _ = self.linear1.backward(prev_grads)
+		prev_grads, _, _ = self.layer_norm.backward(prev_grads)
+		grad_X = self.residual.backward(prev_grads)
+
+		# Testing output gradients numerically
+		n_grad_X = calculate_numerical_gradients(grads=grad_X,
+													   input=self.inputs, 
+													   to_change=self.inputs,
+													   labels=self.labels, 
+													   fn_forward=self.forward)
+
+		self.assertTrue(np.isclose(grad_X, n_grad_X).all())
 
 if __name__ == "__main__":
 	unittest.main()
