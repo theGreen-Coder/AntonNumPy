@@ -38,15 +38,24 @@ class Linear:
 			return inputs @ self.weights
 	
 	def backward(self, prev_grads):
+		inputs_flat = self.inputs.reshape(-1, self.inputs.shape[-1])
+		prev_grads_flat = prev_grads.reshape(-1, prev_grads.shape[-1])
+		print()
+		print(prev_grads.shape)
+		print(prev_grads_flat.shape)
+		print(self.weights.T.shape)
+
 		dL_dA = prev_grads @ self.weights.T
-		dL_dW = self.inputs.T @ prev_grads
+		dL_dA2 = np.reshape((prev_grads_flat @ self.weights.T), dL_dA.shape)
+		print(np.isclose(dL_dA, dL_dA2).all())
+		dL_dW = inputs_flat.T @ prev_grads_flat
 
 		if self.include_bias:
-			dL_dB = np.sum(prev_grads, axis=0, keepdims=True)
+			dL_dB = np.sum(prev_grads_flat, axis=0, keepdims=True)
 		else:
 			dL_dB = None
 
-		return dL_dA, dL_dW, dL_dB
+		return dL_dA2, dL_dW, dL_dB
 
 class ReLU:
 	def __init__(self):
@@ -163,8 +172,8 @@ class MultiHeadAttention:
 		B, T, D = inputs.shape
 
 		queries = self.query_linear.forward(inputs)
-		keys = self.query_linear.forward(inputs)
-		values = self.query_linear.forward(inputs)
+		keys = self.key_linear.forward(inputs)
+		values = self.value_linear.forward(inputs)
 
 		# (B, token_length, number_heads, head_dimension)
 		queries = np.reshape(queries, (B, T, self.n_heads, self.dim_out // self.n_heads))
@@ -183,7 +192,19 @@ class MultiHeadAttention:
 
 		# (B, token_length, number_heads, head_dimension)
 		final_vector = np.transpose(final_vector, axes=[0, 2, 1, 3])
-
 		final_vector = np.reshape(final_vector, (B, T, self.dim_out))
 
 		return final_vector
+	
+	def backward(self, prev_grad):
+		B, T, D = prev_grad.shape
+		assert D == self.dim_out
+
+		prev_grad = np.reshape(prev_grad, (B, T, self.n_heads, self.dim_out // self.n_heads))
+		
+		# (B, number_heads, token_length, head_dimension)
+		prev_grad = np.transpose(prev_grad, axes=[0, 2, 1, 3])
+
+		# Return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
+		return None, None, None, None
+
