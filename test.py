@@ -7,8 +7,11 @@ np.random.seed(42)
 
 TEST_BATCH_SIZE = 16
 TEST_N_CLASSES = 10
-TEST_INPUT_UNITS = 32
-TEST_HIDDEN_UNITS = 64
+
+TEST_EMBEDDING_DIM = 32
+TEST_HIDDEN_UNITS = 16
+TEST_N_HEADS = 4
+TEST_SEQUENCE_LENGTH = 8
 
 def calculate_numerical_gradients(grads, input, to_change, labels, fn_forward):
 	# Numerical gradients
@@ -60,7 +63,7 @@ class CrossEntropyWithSoftmaxTest(unittest.TestCase):
 
 class LinearTest(unittest.TestCase):
 	def setUp(self):
-		self.input_units = TEST_INPUT_UNITS
+		self.input_units = TEST_EMBEDDING_DIM
 		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
 		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
 
@@ -96,7 +99,7 @@ class LinearTest(unittest.TestCase):
 
 class FeedForwardNetworkTest(unittest.TestCase):
 	def setUp(self):
-		self.input_units = TEST_INPUT_UNITS
+		self.input_units = TEST_EMBEDDING_DIM
 		self.hidden_units = TEST_HIDDEN_UNITS
 		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
 		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
@@ -141,7 +144,7 @@ class FeedForwardNetworkTest(unittest.TestCase):
 
 class LayerNormTest(unittest.TestCase):
 	def setUp(self):
-		self.input_units = TEST_INPUT_UNITS
+		self.input_units = TEST_EMBEDDING_DIM
 		self.hidden_units = TEST_HIDDEN_UNITS
 		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
 		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
@@ -195,7 +198,7 @@ class LayerNormTest(unittest.TestCase):
 
 class AddAndNormTest(unittest.TestCase):
 	def setUp(self):
-		self.input_units = TEST_INPUT_UNITS
+		self.input_units = TEST_EMBEDDING_DIM
 		self.hidden_units = TEST_HIDDEN_UNITS
 		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
 		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
@@ -233,6 +236,56 @@ class AddAndNormTest(unittest.TestCase):
 													   fn_forward=self.forward)
 
 		self.assertTrue(np.isclose(grad_X, n_grad_X).all())
+
+class SoftmaxTest(unittest.TestCase):
+	# Dumb test I know, but it's just to check it works
+	def setUp(self):
+		self.input_units = TEST_EMBEDDING_DIM
+		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.input_units)
+		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE)]
+
+		self.softmax = Softmax()
+		self.linear_function = Linear(self.input_units, TEST_N_CLASSES)
+		self.loss_function = CrossEntropyWithSoftmax()
+	
+	def forward(self, inputs, labels):
+		out = self.softmax.forward(inputs)
+		out = self.linear_function.forward(out)
+		loss = self.loss_function.forward(out, labels)
+		return np.sum(loss)
+	
+	def test_backwards(self):
+		# Analytical gradients
+		self.forward(self.inputs, self.labels)
+		grads = self.loss_function.backward(self.labels)
+		grad_out, grad_weights, grad_bias = self.linear_function.backward(grads)
+		grad_softmax = self.softmax.backward(grad_out)
+
+		# Testing output gradients numerically
+		n_grad_softmax = calculate_numerical_gradients(grad_softmax, self.inputs, self.inputs, self.labels, self.forward)
+		self.assertTrue(np.isclose(grad_softmax, n_grad_softmax).all())
+
+class MultiHeadAttentionTest(unittest.TestCase):
+	def setUp(self):
+		self.embedding_dim = TEST_EMBEDDING_DIM
+		self.sequence_length = TEST_SEQUENCE_LENGTH
+		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.sequence_length, self.embedding_dim)
+		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE * self.sequence_length)]
+
+		self.multi_head_attention = MultiHeadAttention(dim_in=self.embedding_dim, dim_out=self.embedding_dim, n_heads=TEST_N_HEADS)
+		self.final_linear = Linear(self.embedding_dim, TEST_N_CLASSES)
+		self.loss_function = self.loss_function = CrossEntropyWithSoftmax()
+
+	def forward(self, inputs, labels):
+		out = self.multi_head_attention.forward(inputs)
+		out = self.final_linear.forward(out)
+		out = np.reshape(out, (TEST_BATCH_SIZE * self.sequence_length, 10))
+		loss = self.loss_function.forward(out, labels)
+		return np.sum(loss)
+	
+	def test_forward(self):
+		# Make sure loss is positive (untrained so it should be)
+		self.assertGreaterEqual(self.forward(self.inputs, self.labels), 0)
 
 if __name__ == "__main__":
 	unittest.main()

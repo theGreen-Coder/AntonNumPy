@@ -23,19 +23,28 @@ class CrossEntropyWithSoftmax:
 		return (self.softmax_out - labels) / batch_size
 
 class Linear:
-	def __init__(self, input_units, output_units):
+	def __init__(self, input_units, output_units, include_bias=True):
 		self.weights = np.random.randn(input_units, output_units) * np.sqrt(2/input_units) # He initialization
-		self.bias = np.zeros((1, output_units))
+		if include_bias:
+			self.bias = np.zeros((1, output_units))
 		self.inputs = None
+		self.include_bias = include_bias
 	
 	def forward(self, inputs):
 		self.inputs = inputs
-		return inputs @ self.weights + self.bias
+		if self.include_bias:
+			return inputs @ self.weights + self.bias
+		else:
+			return inputs @ self.weights
 	
 	def backward(self, prev_grads):
 		dL_dA = prev_grads @ self.weights.T
 		dL_dW = self.inputs.T @ prev_grads
-		dL_dB = np.sum(prev_grads, axis=0, keepdims=True)
+
+		if self.include_bias:
+			dL_dB = np.sum(prev_grads, axis=0, keepdims=True)
+		else:
+			dL_dB = None
 
 		return dL_dA, dL_dW, dL_dB
 
@@ -120,3 +129,61 @@ class ResidualConnection:
 		if isinstance(sublayer_grads, tuple):
 			return prev_grads + sublayer_grads[idx]
 		return prev_grads + sublayer_grads
+	
+class Softmax:
+	def __init__(self):
+		self.softmax_out = None
+	
+	def forward(self, inputs):
+		# Softmax is shift-invariant so we substract max_logit for numerical stability
+		max_logit = np.max(inputs, axis=-1, keepdims=True)
+		
+		# Softmax output
+		softmax_out = np.exp(inputs - max_logit) / np.sum(np.exp(inputs - max_logit), axis=-1, keepdims=True)
+		self.softmax_out = softmax_out
+
+		return softmax_out
+	
+	def backward(self, prev_grads):
+		return prev_grads * self.softmax_out - self.softmax_out * np.sum(self.softmax_out * prev_grads, axis=-1, keepdims=True)
+
+class MultiHeadAttention:
+	def __init__(self, dim_in, dim_out, n_heads):
+		self.dim_in = dim_in
+		self.dim_out = dim_out
+		self.n_heads = n_heads
+
+		self.query_linear = Linear(dim_in, dim_out, include_bias=False)
+		self.key_linear = Linear(dim_in, dim_out, include_bias=False)
+		self.value_linear = Linear(dim_in, dim_out, include_bias=False)
+
+		self.softmax = Softmax()
+	
+	def forward(self, inputs):
+		B, T, D = inputs.shape
+
+		queries = self.query_linear.forward(inputs)
+		keys = self.query_linear.forward(inputs)
+		values = self.query_linear.forward(inputs)
+
+		# (B, token_length, number_heads, head_dimension)
+		queries = np.reshape(queries, (B, T, self.n_heads, self.dim_out // self.n_heads))
+		keys = np.reshape(keys, (B, T, self.n_heads, self.dim_out // self.n_heads))
+		values = np.reshape(values, (B, T, self.n_heads, self.dim_out // self.n_heads))
+
+		# (B, number_heads, token_length, head_dimension)
+		queries = np.transpose(queries, axes=[0, 2, 1, 3])
+		keys = np.transpose(keys, axes=[0, 2, 1, 3])
+		values = np.transpose(values, axes=[0, 2, 1, 3])
+
+		attention_scores = queries @ np.transpose(keys, axes=[0, 1, 3, 2])
+		attention_weights = self.softmax.forward(attention_scores / np.sqrt(keys.shape[-1]))
+
+		final_vector = attention_weights @ values
+
+		# (B, token_length, number_heads, head_dimension)
+		final_vector = np.transpose(final_vector, axes=[0, 2, 1, 3])
+
+		final_vector = np.reshape(final_vector, (B, T, self.dim_out))
+
+		return final_vector
