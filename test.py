@@ -315,6 +315,40 @@ class MultiHeadAttentionTest(unittest.TestCase):
 		n_grad_in = calculate_numerical_gradients(grad_in, self.inputs, self.inputs, self.labels, self.forward, epsilon=1e-7)		
 		self.assertTrue(np.isclose(grad_in, n_grad_in).all())
 
+class EncoderBlockTest(unittest.TestCase):
+	def setUp(self):
+		self.embedding_dim = TEST_EMBEDDING_DIM
+		self.sequence_length = TEST_SEQUENCE_LENGTH
+		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.sequence_length, self.embedding_dim)
+		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE * self.sequence_length)]
+
+		self.encoder_block = EncoderBlock(dim_in=self.embedding_dim, dim_out=self.embedding_dim, n_heads=TEST_N_HEADS)
+		self.final_linear = Linear(self.embedding_dim, TEST_N_CLASSES)
+		self.loss_function = self.loss_function = CrossEntropyWithSoftmax()
+
+	def forward(self, inputs, labels):
+		out = self.encoder_block.forward(inputs)
+		out = self.final_linear.forward(out)
+		out = np.reshape(out, (TEST_BATCH_SIZE * self.sequence_length, 10))
+		loss = self.loss_function.forward(out, labels)
+		return np.sum(loss)
+	
+	def test_forward(self):
+		# Make sure loss is positive (untrained so it should be)
+		self.assertGreaterEqual(self.forward(self.inputs, self.labels), 0)
+
+	def test_backwards(self):
+		# Analytical gradients
+		self.forward(self.inputs, self.labels)
+		grads = self.loss_function.backward(self.labels)
+		grads = np.reshape(grads, (TEST_BATCH_SIZE, self.sequence_length, 10))
+		grad_out_final_linear, _, _ = self.final_linear.backward(grads)
+		grad_in = self.encoder_block.backward(grad_out_final_linear)
+
+		# Testing input gradients numerically
+		n_grad_in = calculate_numerical_gradients(grad_in, self.inputs, self.inputs, self.labels, self.forward, epsilon=1e-7)		
+		self.assertTrue(np.isclose(grad_in, n_grad_in).all())
+
 if __name__ == "__main__":
 	unittest.main()
 	

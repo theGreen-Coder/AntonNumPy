@@ -212,9 +212,9 @@ class MultiHeadAttention:
 		prev_grad = np.transpose(prev_grad, axes=[0, 2, 1, 3])
 
 		dL_dValue = np.transpose(self.attention_weights, axes=[0, 1, 3, 2]) @ prev_grad
+		
 		dL_dAttention_Weights = prev_grad @ np.transpose(self.values_matrix, axes=[0, 1, 3, 2])
 		dL_dAttention_Scores = self.softmax.backward(dL_dAttention_Weights) * 1/np.sqrt(self.keys_matrix.shape[-1])
-
 		dL_dKeys = np.transpose(dL_dAttention_Scores, axes=[0, 1, 3, 2]) @ self.queries_matrix
 		dL_dQueries = dL_dAttention_Scores @ self.keys_matrix
 
@@ -223,11 +223,10 @@ class MultiHeadAttention:
 		dL_dKeys = np.transpose(dL_dKeys, axes=[0, 2, 1, 3])
 		dL_dQueries = np.transpose(dL_dQueries, axes=[0, 2, 1, 3])
 
-
 		# (B, token_length, dim_in)
-		dL_dValue = np.reshape(dL_dValue, (B, T, self.dim_in))
-		dL_dKeys = np.reshape(dL_dKeys, (B, T, self.dim_in))
-		dL_dQueries = np.reshape(dL_dQueries, (B, T, self.dim_in))
+		dL_dValue = np.reshape(dL_dValue, (B, T, self.dim_out))
+		dL_dKeys = np.reshape(dL_dKeys, (B, T, self.dim_out))
+		dL_dQueries = np.reshape(dL_dQueries, (B, T, self.dim_out))
 
 		dL_dA_value_linear, grad_value_linear, _ = self.value_linear.backward(dL_dValue)
 		dL_dA_key_linear, grad_key_linear, _ = self.key_linear.backward(dL_dKeys)
@@ -238,3 +237,24 @@ class MultiHeadAttention:
 		# Return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
 		return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
 
+class EncoderBlock:
+	def __init__(self, dim_in, dim_out, n_heads):
+		self.multi_head_attention = MultiHeadAttention(dim_in, dim_out, n_heads)
+		self.res_connection1 = ResidualConnection(self.multi_head_attention)
+		self.layernorm1 = LayerNorm(dim_out)
+
+		self.ffn = FeedForwardNetwork(dim_in, dim_in, dim_out)
+		self.res_connection2 = ResidualConnection(self.ffn)
+		self.layernorm2 = LayerNorm(dim_out)
+	
+	def forward(self, inputs):
+		out = self.res_connection1.forward(inputs)
+		out = self.layernorm1.forward(out)
+		out = self.res_connection2.forward(out)
+		return self.layernorm2.forward(out)
+	
+	def backward(self, prev_grad):
+		grads, dL_dGain2, dL_dB2 = self.layernorm2.backward(prev_grad)
+		grads = self.res_connection2.backward(grads)
+		grads, dL_dGain1, dL_dB1 = self.layernorm1.backward(grads)
+		return self.res_connection1.backward(grads)
