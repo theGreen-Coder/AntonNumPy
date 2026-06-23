@@ -258,3 +258,44 @@ class EncoderBlock:
 		grads = self.res_connection2.backward(grads)
 		grads, dL_dGain1, dL_dB1 = self.layernorm1.backward(grads)
 		return self.res_connection1.backward(grads)
+	
+class EmbeddingLayer:
+	def __init__(self, vocab_size, embedding_dim):
+		self.embeddings = np.random.randn(vocab_size, embedding_dim) * 0.02
+		self.inputs = None
+
+	def forward(self, inputs):
+		self.inputs = inputs
+		return self.embeddings[inputs]
+
+	def backward(self, prev_grad):
+		grad_embeddings = np.zeros(self.embeddings.shape)
+		np.add.at(grad_embeddings, self.inputs, prev_grad)
+
+		return grad_embeddings
+	
+class PositionalEncodings:
+	def __init__(self, embedding_length):
+		self.embedding_length = embedding_length
+
+	def forward(self, inputs):
+		B, T, _ = inputs.shape
+
+		pos = np.arange(0, T, 1, dtype=int)[:, np.newaxis]
+		denominator = (np.arange(0, self.embedding_length, 1) // 2 * 2) / self.embedding_length
+		denominator = 1/(10000**denominator)
+		denominator = denominator[np.newaxis, ...]
+
+		inner = pos * denominator
+		pe_sin = np.sin(inner)
+		pe_cos = np.cos(inner)
+
+		pe_sin[:, np.arange(1, self.embedding_length, 2)] = 0
+		pe_cos[:, np.arange(0, self.embedding_length, 2)] = 0
+
+		positional_encodings = pe_sin + pe_cos
+
+		return inputs + positional_encodings[np.newaxis, ...]
+
+	def backward(self, prev_grad):
+		return prev_grad

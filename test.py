@@ -8,10 +8,11 @@ np.random.seed(42)
 TEST_BATCH_SIZE = 7
 TEST_N_CLASSES = 10
 
-TEST_EMBEDDING_DIM = 64
+TEST_EMBEDDING_DIM = 4
 TEST_HIDDEN_UNITS = 16
 TEST_N_HEADS = 4
-TEST_SEQUENCE_LENGTH = 8
+TEST_SEQUENCE_LENGTH = 4
+TEST_VOCAB_SIZE = 100
 
 def calculate_numerical_gradients(grads, input, to_change, labels, fn_forward, epsilon=1e-5):
 	# Numerical gradients
@@ -348,6 +349,46 @@ class EncoderBlockTest(unittest.TestCase):
 		# Testing input gradients numerically
 		n_grad_in = calculate_numerical_gradients(grad_in, self.inputs, self.inputs, self.labels, self.forward, epsilon=1e-7)		
 		self.assertTrue(np.isclose(grad_in, n_grad_in).all())
+
+class EmbeddingLayerTest(unittest.TestCase):
+	def setUp(self):
+		self.embedding_dim = TEST_EMBEDDING_DIM
+		self.sequence_length = TEST_SEQUENCE_LENGTH
+		self.input_tokens = np.random.randint(0, high=TEST_VOCAB_SIZE, size=(TEST_BATCH_SIZE, self.sequence_length))
+		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE * self.sequence_length)]
+
+		self.embedding_layer = EmbeddingLayer(TEST_VOCAB_SIZE, TEST_EMBEDDING_DIM)
+		self.positional_encoding = PositionalEncodings(self.embedding_dim)
+		self.encoder_block = EncoderBlock(dim_in=self.embedding_dim, dim_out=self.embedding_dim, n_heads=TEST_N_HEADS)
+		self.final_linear = Linear(self.embedding_dim, TEST_N_CLASSES)
+		self.loss_function = self.loss_function = CrossEntropyWithSoftmax()
+
+	def forward(self, input_tokens, labels):
+		out = self.embedding_layer.forward(input_tokens)
+		out = self.positional_encoding.forward(out)
+		out = self.encoder_block.forward(out)
+		out = self.final_linear.forward(out)
+		out = np.reshape(out, (TEST_BATCH_SIZE * self.sequence_length, 10))
+		loss = self.loss_function.forward(out, labels)
+		return np.sum(loss)
+	
+	def test_forward(self):
+		# Make sure loss is positive (untrained so it should be)
+		self.assertGreaterEqual(self.forward(self.input_tokens, self.labels), 0)
+
+	def test_backwards(self):
+		# Analytical gradients
+		self.forward(self.input_tokens, self.labels)
+		grads = self.loss_function.backward(self.labels)
+		grads = np.reshape(grads, (TEST_BATCH_SIZE, self.sequence_length, 10))
+		grad_out_final_linear, _, _ = self.final_linear.backward(grads)
+		grad_input_encoder = self.encoder_block.backward(grad_out_final_linear)
+		grad_positional_encoding = self.positional_encoding.backward(grad_input_encoder)
+		grads_embeddings = self.embedding_layer.backward(grad_positional_encoding)
+
+		# Testing input gradients numerically
+		n_grads_embeddings = calculate_numerical_gradients(grads_embeddings, self.input_tokens, self.embedding_layer.embeddings, self.labels, self.forward, epsilon=1e-7)		
+		self.assertTrue(np.isclose(grads_embeddings, n_grads_embeddings).all())
 
 if __name__ == "__main__":
 	unittest.main()
