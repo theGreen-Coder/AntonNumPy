@@ -40,14 +40,8 @@ class Linear:
 	def backward(self, prev_grads):
 		inputs_flat = self.inputs.reshape(-1, self.inputs.shape[-1])
 		prev_grads_flat = prev_grads.reshape(-1, prev_grads.shape[-1])
-		print()
-		print(prev_grads.shape)
-		print(prev_grads_flat.shape)
-		print(self.weights.T.shape)
 
 		dL_dA = prev_grads @ self.weights.T
-		dL_dA2 = np.reshape((prev_grads_flat @ self.weights.T), dL_dA.shape)
-		print(np.isclose(dL_dA, dL_dA2).all())
 		dL_dW = inputs_flat.T @ prev_grads_flat
 
 		if self.include_bias:
@@ -55,7 +49,7 @@ class Linear:
 		else:
 			dL_dB = None
 
-		return dL_dA2, dL_dW, dL_dB
+		return dL_dA, dL_dW, dL_dB
 
 class ReLU:
 	def __init__(self):
@@ -167,6 +161,12 @@ class MultiHeadAttention:
 		self.value_linear = Linear(dim_in, dim_out, include_bias=False)
 
 		self.softmax = Softmax()
+
+		# Save for backprop
+		self.queries_matrix = None
+		self.keys_matrix = None
+		self.values_matrix = None
+		self.attention_weights = None
 	
 	def forward(self, inputs):
 		B, T, D = inputs.shape
@@ -194,6 +194,12 @@ class MultiHeadAttention:
 		final_vector = np.transpose(final_vector, axes=[0, 2, 1, 3])
 		final_vector = np.reshape(final_vector, (B, T, self.dim_out))
 
+		# Store stuff for backprop
+		self.queries_matrix = queries
+		self.keys_matrix = keys
+		self.values_matrix = values
+		self.attention_weights = attention_weights
+
 		return final_vector
 	
 	def backward(self, prev_grad):
@@ -205,6 +211,30 @@ class MultiHeadAttention:
 		# (B, number_heads, token_length, head_dimension)
 		prev_grad = np.transpose(prev_grad, axes=[0, 2, 1, 3])
 
+		dL_dValue = np.transpose(self.attention_weights, axes=[0, 1, 3, 2]) @ prev_grad
+		dL_dAttention_Weights = prev_grad @ np.transpose(self.values_matrix, axes=[0, 1, 3, 2])
+		dL_dAttention_Scores = self.softmax.backward(dL_dAttention_Weights) * 1/np.sqrt(self.keys_matrix.shape[-1])
+
+		dL_dKeys = np.transpose(dL_dAttention_Scores, axes=[0, 1, 3, 2]) @ self.queries_matrix
+		dL_dQueries = dL_dAttention_Scores @ self.keys_matrix
+
+		# (B, token_length, number_heads, head_dimension)
+		dL_dValue = np.transpose(dL_dValue, axes=[0, 2, 1, 3])
+		dL_dKeys = np.transpose(dL_dKeys, axes=[0, 2, 1, 3])
+		dL_dQueries = np.transpose(dL_dQueries, axes=[0, 2, 1, 3])
+
+
+		# (B, token_length, dim_in)
+		dL_dValue = np.reshape(dL_dValue, (B, T, self.dim_in))
+		dL_dKeys = np.reshape(dL_dKeys, (B, T, self.dim_in))
+		dL_dQueries = np.reshape(dL_dQueries, (B, T, self.dim_in))
+
+		dL_dA_value_linear, grad_value_linear, _ = self.value_linear.backward(dL_dValue)
+		dL_dA_key_linear, grad_key_linear, _ = self.key_linear.backward(dL_dKeys)
+		dL_dA_query_linear, grad_query_linear, _ = self.query_linear.backward(dL_dQueries)
+
+		grad_in = dL_dA_value_linear + dL_dA_key_linear + dL_dA_query_linear
+
 		# Return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
-		return None, None, None, None
+		return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
 

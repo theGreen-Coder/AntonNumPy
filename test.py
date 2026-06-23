@@ -8,15 +8,14 @@ np.random.seed(42)
 TEST_BATCH_SIZE = 7
 TEST_N_CLASSES = 10
 
-TEST_EMBEDDING_DIM = 32
+TEST_EMBEDDING_DIM = 64
 TEST_HIDDEN_UNITS = 16
 TEST_N_HEADS = 4
 TEST_SEQUENCE_LENGTH = 8
 
-def calculate_numerical_gradients(grads, input, to_change, labels, fn_forward):
+def calculate_numerical_gradients(grads, input, to_change, labels, fn_forward, epsilon=1e-5):
 	# Numerical gradients
 	n_grad = np.zeros_like(grads)
-	epsilon = 1e-5
 
 	for idx, true_value in np.ndenumerate(to_change):
 		to_change[idx] = true_value + epsilon
@@ -274,36 +273,47 @@ class MultiHeadAttentionTest(unittest.TestCase):
 		self.loss_function = self.loss_function = CrossEntropyWithSoftmax()
 
 	def forward(self, inputs, labels):
-		# out1 = self.multi_head_attention.forward(inputs)
-		out = self.final_linear.forward(inputs)
+		out = self.multi_head_attention.forward(inputs)
+		out = self.final_linear.forward(out)
 		out = np.reshape(out, (TEST_BATCH_SIZE * self.sequence_length, 10))
 		loss = self.loss_function.forward(out, labels)
 		return np.sum(loss)
 	
-	# def test_forward(self):
-	# 	# Make sure loss is positive (untrained so it should be)
-	# 	self.assertGreaterEqual(self.forward(self.inputs, self.labels), 0)
+	def test_forward(self):
+		# Make sure loss is positive (untrained so it should be)
+		self.assertGreaterEqual(self.forward(self.inputs, self.labels), 0)
 	
 	def test_backwards(self):
 		# Analytical gradients
-		test1 = self.multi_head_attention.forward(self.inputs).copy()
-		self.forward(test1, self.labels)
+		self.forward(self.inputs, self.labels)
 		grads = self.loss_function.backward(self.labels)
 		grads = np.reshape(grads, (TEST_BATCH_SIZE, self.sequence_length, 10))
 		grad_out_final_linear, grad_weights_final_linear, grad_bias_final_linear = self.final_linear.backward(grads)
-		# grad_in, grad_query_linear, grad_key_linear, grad_value_linear = self.multi_head_attention.backward(grad_out_final_linear)
+		grad_in, grad_query_linear, grad_key_linear, grad_value_linear = self.multi_head_attention.backward(grad_out_final_linear)
 
-		# Testing weights gradients numerically
-		n_grad_weights_final_linear = calculate_numerical_gradients(grad_weights_final_linear, test1, self.final_linear.weights, self.labels, self.forward)
+		# Testing final linear weights gradients numerically
+		n_grad_weights_final_linear = calculate_numerical_gradients(grad_weights_final_linear, self.inputs, self.final_linear.weights, self.labels, self.forward, epsilon=1e-7)		
 		self.assertTrue(np.isclose(grad_weights_final_linear, n_grad_weights_final_linear).all())
 
-		# Testing biases gradients numerically
-		n_grad_bias_final_linear = calculate_numerical_gradients(grad_bias_final_linear, test1, self.final_linear.bias, self.labels, self.forward)
+		# Testing final linear bias gradients numerically
+		n_grad_bias_final_linear = calculate_numerical_gradients(grad_bias_final_linear, self.inputs, self.final_linear.bias, self.labels, self.forward, epsilon=1e-7)		
 		self.assertTrue(np.isclose(grad_bias_final_linear, n_grad_bias_final_linear).all())
 
-		# Testing output gradients numerically
-		n_grad_out = calculate_numerical_gradients(grad_out_final_linear, test1, test1, self.labels, self.forward)
-		self.assertTrue(np.isclose(grad_out_final_linear, n_grad_out).all())
+		# Testing value weights gradients numerically
+		n_grad_value_linear = calculate_numerical_gradients(grad_value_linear, self.inputs, self.multi_head_attention.value_linear.weights, self.labels, self.forward, epsilon=1e-7)		
+		self.assertTrue(np.isclose(grad_value_linear, n_grad_value_linear).all())
+
+		# Testing key weights gradients numerically
+		n_grad_key_linear = calculate_numerical_gradients(grad_key_linear, self.inputs, self.multi_head_attention.key_linear.weights, self.labels, self.forward, epsilon=1e-7)		
+		self.assertTrue(np.isclose(grad_key_linear, n_grad_key_linear).all())
+
+		# Testing query weights gradients numerically
+		n_grad_query_linear = calculate_numerical_gradients(grad_query_linear, self.inputs, self.multi_head_attention.query_linear.weights, self.labels, self.forward, epsilon=1e-7)		
+		self.assertTrue(np.isclose(grad_query_linear, n_grad_query_linear).all())
+
+		# Testing input gradients numerically
+		n_grad_in = calculate_numerical_gradients(grad_in, self.inputs, self.inputs, self.labels, self.forward, epsilon=1e-7)		
+		self.assertTrue(np.isclose(grad_in, n_grad_in).all())
 
 if __name__ == "__main__":
 	unittest.main()
