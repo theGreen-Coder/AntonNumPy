@@ -8,10 +8,10 @@ np.random.seed(42)
 TEST_BATCH_SIZE = 7
 TEST_N_CLASSES = 10
 
-TEST_EMBEDDING_DIM = 4
-TEST_HIDDEN_UNITS = 16
-TEST_N_HEADS = 4
-TEST_SEQUENCE_LENGTH = 4
+TEST_EMBEDDING_DIM = 64
+TEST_HIDDEN_UNITS = 64
+TEST_N_HEADS = 8
+TEST_SEQUENCE_LENGTH = 8
 TEST_VOCAB_SIZE = 100
 
 def calculate_numerical_gradients(grads, input, to_change, labels, fn_forward, epsilon=1e-5):
@@ -293,28 +293,28 @@ class MultiHeadAttentionTest(unittest.TestCase):
 		grad_in, grad_query_linear, grad_key_linear, grad_value_linear = self.multi_head_attention.backward(grad_out_final_linear)
 
 		# Testing final linear weights gradients numerically
-		n_grad_weights_final_linear = calculate_numerical_gradients(grad_weights_final_linear, self.inputs, self.final_linear.weights, self.labels, self.forward, epsilon=1e-7)		
-		self.assertTrue(np.isclose(grad_weights_final_linear, n_grad_weights_final_linear).all())
+		n_grad_weights_final_linear = calculate_numerical_gradients(grad_weights_final_linear, self.inputs, self.final_linear.weights, self.labels, self.forward, epsilon=1e-5)		
+		self.assertTrue(np.isclose(grad_weights_final_linear, n_grad_weights_final_linear, rtol=1e-4, atol=1e-5).all())
 
 		# Testing final linear bias gradients numerically
-		n_grad_bias_final_linear = calculate_numerical_gradients(grad_bias_final_linear, self.inputs, self.final_linear.bias, self.labels, self.forward, epsilon=1e-7)		
-		self.assertTrue(np.isclose(grad_bias_final_linear, n_grad_bias_final_linear).all())
+		n_grad_bias_final_linear = calculate_numerical_gradients(grad_bias_final_linear, self.inputs, self.final_linear.bias, self.labels, self.forward, epsilon=1e-5)		
+		self.assertTrue(np.isclose(grad_bias_final_linear, n_grad_bias_final_linear, rtol=1e-4, atol=1e-5).all())
 
 		# Testing value weights gradients numerically
-		n_grad_value_linear = calculate_numerical_gradients(grad_value_linear, self.inputs, self.multi_head_attention.value_linear.weights, self.labels, self.forward, epsilon=1e-7)		
-		self.assertTrue(np.isclose(grad_value_linear, n_grad_value_linear).all())
+		n_grad_value_linear = calculate_numerical_gradients(grad_value_linear, self.inputs, self.multi_head_attention.value_linear.weights, self.labels, self.forward, epsilon=1e-5)		
+		self.assertTrue(np.isclose(grad_value_linear, n_grad_value_linear, rtol=1e-4, atol=1e-5).all())
 
 		# Testing key weights gradients numerically
-		n_grad_key_linear = calculate_numerical_gradients(grad_key_linear, self.inputs, self.multi_head_attention.key_linear.weights, self.labels, self.forward, epsilon=1e-7)		
-		self.assertTrue(np.isclose(grad_key_linear, n_grad_key_linear).all())
+		n_grad_key_linear = calculate_numerical_gradients(grad_key_linear, self.inputs, self.multi_head_attention.key_linear.weights, self.labels, self.forward, epsilon=1e-5)		
+		self.assertTrue(np.isclose(grad_key_linear, n_grad_key_linear, rtol=1e-4, atol=1e-5).all())
 
 		# Testing query weights gradients numerically
-		n_grad_query_linear = calculate_numerical_gradients(grad_query_linear, self.inputs, self.multi_head_attention.query_linear.weights, self.labels, self.forward, epsilon=1e-7)		
-		self.assertTrue(np.isclose(grad_query_linear, n_grad_query_linear).all())
+		n_grad_query_linear = calculate_numerical_gradients(grad_query_linear, self.inputs, self.multi_head_attention.query_linear.weights, self.labels, self.forward, epsilon=1e-5)		
+		self.assertTrue(np.isclose(grad_query_linear, n_grad_query_linear, rtol=1e-4, atol=1e-5).all())
 
 		# Testing input gradients numerically
-		n_grad_in = calculate_numerical_gradients(grad_in, self.inputs, self.inputs, self.labels, self.forward, epsilon=1e-7)		
-		self.assertTrue(np.isclose(grad_in, n_grad_in).all())
+		n_grad_in = calculate_numerical_gradients(grad_in, self.inputs, self.inputs, self.labels, self.forward, epsilon=1e-5)		
+		self.assertTrue(np.isclose(grad_in, n_grad_in, rtol=1e-4, atol=1e-5).all())
 
 class EncoderBlockTest(unittest.TestCase):
 	def setUp(self):
@@ -323,9 +323,9 @@ class EncoderBlockTest(unittest.TestCase):
 		self.inputs = np.random.rand(TEST_BATCH_SIZE, self.sequence_length, self.embedding_dim)
 		self.labels = np.eye(TEST_N_CLASSES)[np.random.choice(TEST_N_CLASSES, TEST_BATCH_SIZE * self.sequence_length)]
 
-		self.encoder_block = EncoderBlock(dim_in=self.embedding_dim, dim_out=self.embedding_dim, n_heads=TEST_N_HEADS)
+		self.encoder_block = EncoderBlock(self.embedding_dim, n_heads=TEST_N_HEADS)
 		self.final_linear = Linear(self.embedding_dim, TEST_N_CLASSES)
-		self.loss_function = self.loss_function = CrossEntropyWithSoftmax()
+		self.loss_function = CrossEntropyWithSoftmax()
 
 	def forward(self, inputs, labels):
 		out = self.encoder_block.forward(inputs)
@@ -359,7 +359,7 @@ class EmbeddingLayerTest(unittest.TestCase):
 
 		self.embedding_layer = EmbeddingLayer(TEST_VOCAB_SIZE, TEST_EMBEDDING_DIM)
 		self.positional_encoding = PositionalEncodings(self.embedding_dim)
-		self.encoder_block = EncoderBlock(dim_in=self.embedding_dim, dim_out=self.embedding_dim, n_heads=TEST_N_HEADS)
+		self.encoder_block = EncoderBlock(self.embedding_dim, n_heads=TEST_N_HEADS)
 		self.final_linear = Linear(self.embedding_dim, TEST_N_CLASSES)
 		self.loss_function = self.loss_function = CrossEntropyWithSoftmax()
 

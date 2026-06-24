@@ -13,12 +13,12 @@ class CrossEntropyWithSoftmax:
 		self.softmax_out = softmax_out
 
 		# Cross-entropy loss (assuming one-hot encoding) per sample
-		loss = -np.sum((np.log(softmax_out + 1e-9) * labels)) / logits.shape[0]
+		loss = -np.sum((np.log(softmax_out + 1e-9) * labels)) / (logits.shape[0] * logits.shape[1])
 
 		return loss
 	
 	def backward(self, labels):
-		batch_size = labels.shape[0]
+		batch_size = labels.shape[0] * labels.shape[1]
 		# Analytically derived gradient of cross entropy + softmax combined
 		return (self.softmax_out - labels) / batch_size
 
@@ -159,8 +159,8 @@ class MultiHeadAttention:
 		self.query_linear = Linear(dim_in, dim_out, include_bias=False)
 		self.key_linear = Linear(dim_in, dim_out, include_bias=False)
 		self.value_linear = Linear(dim_in, dim_out, include_bias=False)
-
 		self.softmax = Softmax()
+		self.final_projection = Linear(dim_out, dim_out, include_bias=False)
 
 		# Save for backprop
 		self.queries_matrix = None
@@ -193,6 +193,7 @@ class MultiHeadAttention:
 		# (B, token_length, number_heads, head_dimension)
 		final_vector = np.transpose(final_vector, axes=[0, 2, 1, 3])
 		final_vector = np.reshape(final_vector, (B, T, self.dim_out))
+		final_vector = self.final_projection.forward(final_vector)
 
 		# Store stuff for backprop
 		self.queries_matrix = queries
@@ -205,6 +206,8 @@ class MultiHeadAttention:
 	def backward(self, prev_grad):
 		B, T, D = prev_grad.shape
 		assert D == self.dim_out
+
+		prev_grad, _, _ = self.final_projection.backward(prev_grad)
 
 		prev_grad = np.reshape(prev_grad, (B, T, self.n_heads, self.dim_out // self.n_heads))
 		
@@ -238,14 +241,14 @@ class MultiHeadAttention:
 		return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
 
 class EncoderBlock:
-	def __init__(self, dim_in, dim_out, n_heads):
-		self.multi_head_attention = MultiHeadAttention(dim_in, dim_out, n_heads)
+	def __init__(self, dim_model, n_heads):
+		self.multi_head_attention = MultiHeadAttention(dim_model, dim_model, n_heads)
 		self.res_connection1 = ResidualConnection(self.multi_head_attention)
-		self.layernorm1 = LayerNorm(dim_out)
+		self.layernorm1 = LayerNorm(dim_model)
 
-		self.ffn = FeedForwardNetwork(dim_in, dim_in, dim_out)
+		self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
 		self.res_connection2 = ResidualConnection(self.ffn)
-		self.layernorm2 = LayerNorm(dim_out)
+		self.layernorm2 = LayerNorm(dim_model)
 	
 	def forward(self, inputs):
 		out = self.res_connection1.forward(inputs)
