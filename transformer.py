@@ -168,7 +168,7 @@ class MultiHeadAttention:
 		self.values_matrix = None
 		self.attention_weights = None
 	
-	def forward(self, inputs):
+	def forward(self, inputs, mask = None):
 		B, T, D = inputs.shape
 
 		queries = self.query_linear.forward(inputs)
@@ -186,7 +186,12 @@ class MultiHeadAttention:
 		values = np.transpose(values, axes=[0, 2, 1, 3])
 
 		attention_scores = queries @ np.transpose(keys, axes=[0, 1, 3, 2])
-		attention_weights = self.softmax.forward(attention_scores / np.sqrt(keys.shape[-1]))
+		attention_scores = attention_scores / np.sqrt(keys.shape[-1])
+
+		if mask is not None:
+			attention_scores += mask
+		
+		attention_weights = self.softmax.forward(attention_scores)
 
 		final_vector = attention_weights @ values
 
@@ -240,28 +245,89 @@ class MultiHeadAttention:
 		# Return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
 		return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
 
-class EncoderBlock:
-	def __init__(self, dim_model, n_heads):
-		self.multi_head_attention = MultiHeadAttention(dim_model, dim_model, n_heads)
-		self.res_connection1 = ResidualConnection(self.multi_head_attention)
-		self.layernorm1 = LayerNorm(dim_model)
+class CrossAttention(MultiHeadAttention):
+	def __init__(self, dim_in, dim_out, n_heads):
+		super().__init__(dim_in, dim_out, n_heads)
 
-		self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
-		self.res_connection2 = ResidualConnection(self.ffn)
-		self.layernorm2 = LayerNorm(dim_model)
-	
-	def forward(self, inputs):
-		out = self.res_connection1.forward(inputs)
-		out = self.layernorm1.forward(out)
-		out = self.res_connection2.forward(out)
-		return self.layernorm2.forward(out)
+	def forward(self, queries_inputs, keys_inputs, values_inputs, mask = None):
+		B, T_q, D = queries_inputs.shape
+		_, T_k, _ = keys_inputs.shape
+
+		queries = self.query_linear.forward(queries_inputs)
+		keys = self.key_linear.forward(keys_inputs)
+		values = self.value_linear.forward(values_inputs)
+
+		queries = np.reshape(queries, (B, T_q, self.n_heads, self.dim_out // self.n_heads))
+		keys = np.reshape(keys, (B, T_k, self.n_heads, self.dim_out // self.n_heads))
+		values = np.reshape(values, (B, T_k, self.n_heads, self.dim_out // self.n_heads))
+
+		# (B, number_heads, token_length, head_dimension)
+		queries = np.transpose(queries, axes=[0, 2, 1, 3])
+		keys = np.transpose(keys, axes=[0, 2, 1, 3])
+		values = np.transpose(values, axes=[0, 2, 1, 3])
+
+		attention_scores = queries @ np.transpose(keys, axes=[0, 1, 3, 2])
+		attention_scores = attention_scores / np.sqrt(keys.shape[-1])
+
+		if mask is not None:
+			attention_scores += mask
+		
+		attention_weights = self.softmax.forward(attention_scores)
+
+		final_vector = attention_weights @ values
+
+		# (B, token_length, number_heads, head_dimension)
+		final_vector = np.transpose(final_vector, axes=[0, 2, 1, 3])
+		final_vector = np.reshape(final_vector, (B, T_q, self.dim_out))
+		final_vector = self.final_projection.forward(final_vector)
+
+		# Store stuff for backprop
+		self.queries_matrix = queries
+		self.keys_matrix = keys
+		self.values_matrix = values
+		self.attention_weights = attention_weights
+
+		return final_vector
 	
 	def backward(self, prev_grad):
-		grads, dL_dGain2, dL_dB2 = self.layernorm2.backward(prev_grad)
-		grads = self.res_connection2.backward(grads)
-		grads, dL_dGain1, dL_dB1 = self.layernorm1.backward(grads)
-		return self.res_connection1.backward(grads)
-	
+		B, T_q, D = prev_grad.shape
+		T_k = self.keys_matrix.shape[2]
+		assert D == self.dim_out
+
+		prev_grad, _, _ = self.final_projection.backward(prev_grad)
+
+		prev_grad = np.reshape(prev_grad, (B, T_q, self.n_heads, self.dim_out // self.n_heads))
+		
+		# (B, number_heads, token_length, head_dimension)
+		prev_grad = np.transpose(prev_grad, axes=[0, 2, 1, 3])
+
+		dL_dValue = np.transpose(self.attention_weights, axes=[0, 1, 3, 2]) @ prev_grad
+		
+		dL_dAttention_Weights = prev_grad @ np.transpose(self.values_matrix, axes=[0, 1, 3, 2])
+		dL_dAttention_Scores = self.softmax.backward(dL_dAttention_Weights) * 1/np.sqrt(self.keys_matrix.shape[-1])
+		dL_dKeys = np.transpose(dL_dAttention_Scores, axes=[0, 1, 3, 2]) @ self.queries_matrix
+		dL_dQueries = dL_dAttention_Scores @ self.keys_matrix
+
+		# (B, token_length, number_heads, head_dimension)
+		dL_dValue = np.transpose(dL_dValue, axes=[0, 2, 1, 3])
+		dL_dKeys = np.transpose(dL_dKeys, axes=[0, 2, 1, 3])
+		dL_dQueries = np.transpose(dL_dQueries, axes=[0, 2, 1, 3])
+
+		# (B, token_length, dim_in)
+		dL_dValue = np.reshape(dL_dValue, (B, T_k, self.dim_out))
+		dL_dKeys = np.reshape(dL_dKeys, (B, T_k, self.dim_out))
+		dL_dQueries = np.reshape(dL_dQueries, (B, T_q, self.dim_out))
+
+		dL_dA_value_linear, grad_value_linear, _ = self.value_linear.backward(dL_dValue)
+		dL_dA_key_linear, grad_key_linear, _ = self.key_linear.backward(dL_dKeys)
+		dL_dA_query_linear, grad_query_linear, _ = self.query_linear.backward(dL_dQueries)
+
+		grad_decoder = dL_dA_query_linear
+		grad_encoder = dL_dA_value_linear + dL_dA_key_linear
+
+		# Return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
+		return grad_encoder, grad_decoder, grad_query_linear, grad_key_linear, grad_value_linear
+
 class EmbeddingLayer:
 	def __init__(self, vocab_size, embedding_dim):
 		self.embeddings = np.random.randn(vocab_size, embedding_dim) * 0.02
@@ -302,3 +368,47 @@ class PositionalEncodings:
 
 	def backward(self, prev_grad):
 		return prev_grad
+
+class EncoderBlock:
+	def __init__(self, dim_model, n_heads):
+		self.multi_head_attention = MultiHeadAttention(dim_model, dim_model, n_heads)
+		self.res_connection1 = ResidualConnection(self.multi_head_attention)
+		self.layernorm1 = LayerNorm(dim_model)
+
+		self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
+		self.res_connection2 = ResidualConnection(self.ffn)
+		self.layernorm2 = LayerNorm(dim_model)
+	
+	def forward(self, inputs):
+		out = self.res_connection1.forward(inputs)
+		out = self.layernorm1.forward(out)
+		out = self.res_connection2.forward(out)
+		return self.layernorm2.forward(out)
+	
+	def backward(self, prev_grad):
+		grads, dL_dGain2, dL_dB2 = self.layernorm2.backward(prev_grad)
+		grads = self.res_connection2.backward(grads)
+		grads, dL_dGain1, dL_dB1 = self.layernorm1.backward(grads)
+		return self.res_connection1.backward(grads)
+
+# class DecoderBlock:
+# 	def __init__(self, dim_model, n_heads):
+# 		self.multi_head_attention = MultiHeadAttention(dim_model, dim_model, n_heads)
+# 		self.res_connection1 = ResidualConnection(self.multi_head_attention)
+# 		self.layernorm1 = LayerNorm(dim_model)
+
+# 		self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
+# 		self.res_connection2 = ResidualConnection(self.ffn)
+# 		self.layernorm2 = LayerNorm(dim_model)
+	
+# 	def forward(self, inputs):
+# 		out = self.res_connection1.forward(inputs)
+# 		out = self.layernorm1.forward(out)
+# 		out = self.res_connection2.forward(out)
+# 		return self.layernorm2.forward(out)
+	
+# 	def backward(self, prev_grad):
+# 		grads, dL_dGain2, dL_dB2 = self.layernorm2.backward(prev_grad)
+# 		grads = self.res_connection2.backward(grads)
+# 		grads, dL_dGain1, dL_dB1 = self.layernorm1.backward(grads)
+# 		return self.res_connection1.backward(grads)
