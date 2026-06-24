@@ -37,15 +37,15 @@ class Linear:
 		else:
 			return inputs @ self.weights
 	
-	def backward(self, prev_grads):
+	def backward(self, prev_grad):
 		inputs_flat = self.inputs.reshape(-1, self.inputs.shape[-1])
-		prev_grads_flat = prev_grads.reshape(-1, prev_grads.shape[-1])
+		prev_grad_flat = prev_grad.reshape(-1, prev_grad.shape[-1])
 
-		dL_dA = prev_grads @ self.weights.T
-		dL_dW = inputs_flat.T @ prev_grads_flat
+		dL_dA = prev_grad @ self.weights.T
+		dL_dW = inputs_flat.T @ prev_grad_flat
 
 		if self.include_bias:
-			dL_dB = np.sum(prev_grads_flat, axis=0, keepdims=True)
+			dL_dB = np.sum(prev_grad_flat, axis=0, keepdims=True)
 		else:
 			dL_dB = None
 
@@ -59,8 +59,8 @@ class ReLU:
 		self.inputs = inputs
 		return np.maximum(0, inputs)
 	
-	def backward(self, prev_grads):
-		return np.maximum(0, np.sign(self.inputs)) * prev_grads
+	def backward(self, prev_grad):
+		return np.maximum(0, np.sign(self.inputs)) * prev_grad
 
 class FeedForwardNetwork:
 	def __init__(self, input_units, hidden_units, output_units):
@@ -75,8 +75,8 @@ class FeedForwardNetwork:
 
 		return x
 	
-	def backward(self, prev_grads):
-		dx, _, _   = self.linear2.backward(prev_grads)
+	def backward(self, prev_grad):
+		dx, _, _   = self.linear2.backward(prev_grad)
 		dx = self.activation.backward(dx)
 		dx, dL_dW1, dL_dB1 = self.linear1.backward(dx)
 
@@ -106,32 +106,19 @@ class LayerNorm:
 
 		return self.out
 	
-	def backward(self, prev_grads):
+	def backward(self, prev_grad):
 		# Derivation of LayerNorm is kinda tedious and hard
 		# I used https://robotchinwag.com/posts/layer-normalization-deriving-the-gradient-for-the-backward-pass/
-		direct_path = prev_grads * (self.gain / self.std)
+		direct_path = prev_grad * (self.gain / self.std)
 		indirect_path = np.sum(
-					(prev_grads[..., np.newaxis] * 1/(self.input_dim) * (self.gain[..., np.newaxis]) * 
+					(prev_grad[..., np.newaxis] * 1/(self.input_dim) * (self.gain[..., np.newaxis]) * 
 	  				(1/(self.std[..., np.newaxis]) + (np.expand_dims(self.mu, axis=-1) * np.expand_dims(self.mu, axis=-2))/(np.power(self.std[..., np.newaxis], 3)))),
 			  	axis=-2)
 		dL_dX = direct_path - indirect_path
-		dL_dGain = np.sum(prev_grads * (self.mu / self.std), axis=0, keepdims=True)
-		dL_dB = np.sum(prev_grads, axis=0, keepdims=True)
+		dL_dGain = np.sum(prev_grad * (self.mu / self.std), axis=0, keepdims=True)
+		dL_dB = np.sum(prev_grad, axis=0, keepdims=True)
 
 		return dL_dX, dL_dGain, dL_dB
-
-class ResidualConnection:
-	def __init__(self, sublayer):
-		self.sublayer = sublayer
-	
-	def forward(self, inputs):
-		return inputs + self.sublayer.forward(inputs)
-	
-	def backward(self, prev_grads, idx=0):
-		sublayer_grads = self.sublayer.backward(prev_grads)
-		if isinstance(sublayer_grads, tuple):
-			return prev_grads + sublayer_grads[idx]
-		return prev_grads + sublayer_grads
 	
 class Softmax:
 	def __init__(self):
@@ -147,8 +134,8 @@ class Softmax:
 
 		return softmax_out
 	
-	def backward(self, prev_grads):
-		return prev_grads * self.softmax_out - self.softmax_out * np.sum(self.softmax_out * prev_grads, axis=-1, keepdims=True)
+	def backward(self, prev_grad):
+		return prev_grad * self.softmax_out - self.softmax_out * np.sum(self.softmax_out * prev_grad, axis=-1, keepdims=True)
 
 class MultiHeadAttention:
 	def __init__(self, dim_in, dim_out, n_heads):
@@ -326,7 +313,7 @@ class CrossAttention(MultiHeadAttention):
 		grad_encoder = dL_dA_value_linear + dL_dA_key_linear
 
 		# Return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
-		return grad_encoder, grad_decoder, grad_query_linear, grad_key_linear, grad_value_linear
+		return grad_decoder, grad_encoder, grad_query_linear, grad_key_linear, grad_value_linear
 
 class EmbeddingLayer:
 	def __init__(self, vocab_size, embedding_dim):
@@ -370,45 +357,45 @@ class PositionalEncodings:
 		return prev_grad
 
 class EncoderBlock:
-	def __init__(self, dim_model, n_heads):
-		self.multi_head_attention = MultiHeadAttention(dim_model, dim_model, n_heads)
-		self.res_connection1 = ResidualConnection(self.multi_head_attention)
-		self.layernorm1 = LayerNorm(dim_model)
+	def __init__(self, dim_model, n_heads, ln_position="post"):
+		self.ln_position = ln_position
 
-		self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
-		self.res_connection2 = ResidualConnection(self.ffn)
-		self.layernorm2 = LayerNorm(dim_model)
+		if self.ln_position == "post":
+			self.layernorm1 = LayerNorm(dim_model)
+			self.multi_head_attention = MultiHeadAttention(dim_model, dim_model, n_heads)
+			# self.res_connection1 = ResidualConnection([self.multi_head_attention])
+
+			self.layernorm2 = LayerNorm(dim_model)
+			self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
+			# self.res_connection2 = ResidualConnection([self.ffn])
+		
+		elif self.ln_position == "pre":
+			self.layernorm1 = LayerNorm(dim_model)
+			self.multi_head_attention = MultiHeadAttention(dim_model, dim_model, n_heads)
+			# self.res_connection1 = ResidualConnection([self.layernorm1, self.multi_head_attention])
+
+			self.layernorm2 = LayerNorm(dim_model)
+			self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
+			# self.res_connection2 = ResidualConnection([self.layernorm2, self.ffn])
 	
 	def forward(self, inputs):
-		out = self.res_connection1.forward(inputs)
-		out = self.layernorm1.forward(out)
-		out = self.res_connection2.forward(out)
-		return self.layernorm2.forward(out)
+		if self.ln_position == "post":
+			out = inputs + self.multi_head_attention.forward(inputs)
+			out = self.layernorm1.forward(out)
+			out = out + self.ffn.forward(out)
+			return self.layernorm2.forward(out)
+		
+		elif self.ln_position == "pre":
+			out = inputs + self.multi_head_attention.forward(self.layernorm1.forward(inputs))
+			return out + self.ffn.forward(self.layernorm2.forward(out))
 	
 	def backward(self, prev_grad):
-		grads, dL_dGain2, dL_dB2 = self.layernorm2.backward(prev_grad)
-		grads = self.res_connection2.backward(grads)
-		grads, dL_dGain1, dL_dB1 = self.layernorm1.backward(grads)
-		return self.res_connection1.backward(grads)
-
-# class DecoderBlock:
-# 	def __init__(self, dim_model, n_heads):
-# 		self.multi_head_attention = MultiHeadAttention(dim_model, dim_model, n_heads)
-# 		self.res_connection1 = ResidualConnection(self.multi_head_attention)
-# 		self.layernorm1 = LayerNorm(dim_model)
-
-# 		self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
-# 		self.res_connection2 = ResidualConnection(self.ffn)
-# 		self.layernorm2 = LayerNorm(dim_model)
-	
-# 	def forward(self, inputs):
-# 		out = self.res_connection1.forward(inputs)
-# 		out = self.layernorm1.forward(out)
-# 		out = self.res_connection2.forward(out)
-# 		return self.layernorm2.forward(out)
-	
-# 	def backward(self, prev_grad):
-# 		grads, dL_dGain2, dL_dB2 = self.layernorm2.backward(prev_grad)
-# 		grads = self.res_connection2.backward(grads)
-# 		grads, dL_dGain1, dL_dB1 = self.layernorm1.backward(grads)
-# 		return self.res_connection1.backward(grads)
+		if self.ln_position == "post":
+			prev_grad = self.layernorm2.backward(prev_grad)[0]
+			prev_grad = prev_grad + self.ffn.backward(prev_grad)[0]
+			prev_grad = self.layernorm1.backward(prev_grad)[0]
+			return prev_grad + self.multi_head_attention.backward(prev_grad)[0]
+		
+		elif self.ln_position == "pre":
+			prev_grad = prev_grad + self.layernorm2.backward(self.ffn.backward(prev_grad)[0])[0]
+			return prev_grad + self.layernorm1.backward(self.multi_head_attention.backward(prev_grad)[0])[0]
