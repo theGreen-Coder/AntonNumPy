@@ -518,3 +518,95 @@ class Transformer:
 		grad_encoder = self.embedding_encoder.backward(grad_encoder)
 
 		return grad_decoder, grad_encoder
+
+class DecoderOnlyBlock:
+	def __init__(self, dim_model, n_heads, ln_position="post"):
+		self.ln_position = ln_position
+
+		self.multi_head_attention = MultiHeadAttention(dim_model, dim_model, n_heads) # Masked
+		self.layernorm1 = LayerNorm(dim_model)
+
+		self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
+		self.layernorm2 = LayerNorm(dim_model)
+	
+	def forward(self, inputs, mask_attention = None, padding_mask = None):
+		if self.ln_position == "post":
+			out = inputs + self.multi_head_attention.forward(inputs, mask=mask_attention)
+			out = self.layernorm1.forward(out)
+
+			out = out + self.ffn.forward(out)
+			out = self.layernorm2.forward(out)
+		
+		elif self.ln_position == "pre":
+			out = inputs + self.multi_head_attention.forward(self.layernorm1.forward(inputs), mask=mask_attention)
+			out = out + self.ffn.forward(self.layernorm2.forward(out))
+		
+		return out
+	
+	def backward(self, prev_grad):
+		if self.ln_position == "post":
+			prev_grad = self.layernorm2.backward(prev_grad)[0]
+			prev_grad = prev_grad + self.ffn.backward(prev_grad)[0]
+
+			prev_grad = self.layernorm1.backward(prev_grad)[0]
+			prev_grad = prev_grad + self.multi_head_attention.backward(prev_grad)[0]
+		
+		elif self.ln_position == "pre":
+			prev_grad = prev_grad + self.layernorm2.backward(self.ffn.backward(prev_grad.copy())[0])[0]
+			prev_grad = prev_grad + self.layernorm1.backward(self.multi_head_attention.backward(prev_grad.copy())[0])[0]
+		
+		return prev_grad
+
+class GPT:
+	def __init__(self, vocab_size, blocks, dim_model, n_heads, ln_position="post"):
+		self.vocab_size = vocab_size
+
+		# Decoder
+		self.embedding_decoder = EmbeddingLayer(vocab_size, embedding_dim=dim_model)
+		self.positional_encodings_decoder = PositionalEncodings(dim_model)
+		self.decoder_blocks = [DecoderOnlyBlock(dim_model, n_heads, ln_position) for _ in range(blocks)]
+
+		# Final Layer
+		self.final_layernorm = LayerNorm(dim_model)
+		self.final_linear = Linear(dim_model, self.vocab_size)
+		self.loss_function = CrossEntropyWithSoftmax()
+	
+	def forward(self, input_tokens_decoder, labels, mask_attention = None, padding_mask = None):
+		B_d, T_d = input_tokens_decoder.shape
+
+		# Decoder forward
+		out_d = self.embedding_decoder.forward(input_tokens_decoder)
+		out_d = self.positional_encodings_decoder.forward(out_d)
+
+		for decoder in self.decoder_blocks:
+			out_d = decoder.forward(
+				inputs=out_d,
+				mask_attention=mask_attention,
+				padding_mask=padding_mask
+			)
+		
+		out = self.final_layernorm.forward(out_d)
+		out = self.final_linear.forward(out)
+		out_flat = np.reshape(out, (B_d * T_d, self.vocab_size))
+		labels_flat = np.reshape(labels, (B_d * T_d, self.vocab_size))
+		loss = self.loss_function.forward(out_flat, labels_flat)
+		return np.sum(loss)
+	
+	def backward(self, labels):
+		B, T, V = labels.shape
+
+		labels_flat = np.reshape(labels, (B * T, V))
+		grad = self.loss_function.backward(labels_flat)
+
+		grad = np.reshape(grad, (B, T, self.vocab_size))
+		grad, _, _ = self.final_linear.backward(grad)
+		grad, _, _ = self.final_layernorm.backward(grad)
+
+		# Backward pass for decoder
+		for decoder in reversed(self.decoder_blocks):
+			grad = decoder.backward(grad)
+		
+		grad = self.positional_encodings_decoder.backward(grad)
+		grad = self.embedding_decoder.backward(grad)
+
+		return grad

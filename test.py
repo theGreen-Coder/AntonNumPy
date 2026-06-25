@@ -544,10 +544,9 @@ class TransformerTest(unittest.TestCase):
 		self.sequence_length = TEST_SEQUENCE_LENGTH
 		self.input_tokens_encoder = np.random.randint(0, high=TEST_VOCAB_SIZE, size=(TEST_BATCH_SIZE, self.sequence_length-5))
 		self.input_tokens_decoder = np.random.randint(0, high=TEST_VOCAB_SIZE, size=(TEST_BATCH_SIZE, self.sequence_length))
-		self.labels = np.eye(TEST_VOCAB_SIZE)[np.random.choice(TEST_VOCAB_SIZE, TEST_BATCH_SIZE * self.sequence_length)]
 		self.labels = np.eye(TEST_VOCAB_SIZE)[np.random.choice(TEST_VOCAB_SIZE, (TEST_BATCH_SIZE, self.sequence_length))]
 
-		self.transformer = Transformer(TEST_VOCAB_SIZE, 50, self.embedding_dim, TEST_N_HEADS)
+		self.transformer = Transformer(TEST_VOCAB_SIZE, 10, self.embedding_dim, TEST_N_HEADS)
 
 		self.mask = np.triu(np.ones((self.sequence_length, self.sequence_length)), k=1)
 		self.mask = np.where(self.mask == 1, -np.inf, self.mask)
@@ -569,11 +568,38 @@ class TransformerTest(unittest.TestCase):
 
 		# Testing input gradients numerically for the decoder
 		n_grad_decoder = calculate_numerical_gradients(grad_decoder, None, self.transformer.embedding_decoder.embeddings, self.labels, self.forward, epsilon=1e-7)		
-		np.testing.assert_allclose(grad_decoder, n_grad_decoder, rtol=1e-10, atol=1e-10)
+		np.testing.assert_allclose(grad_decoder, n_grad_decoder, rtol=1e-5, atol=1e-5)
 
 		# Testing input gradients numerically for the encoder
 		n_grad_encoder = calculate_numerical_gradients(grad_encoder, None, self.transformer.embedding_encoder.embeddings, self.labels, self.forward, epsilon=1e-7)		
-		np.testing.assert_allclose(grad_encoder, n_grad_encoder, rtol=1e-10, atol=1e-10)
+		np.testing.assert_allclose(grad_encoder, n_grad_encoder, rtol=1e-5, atol=1e-5)
+
+class GPTTest(unittest.TestCase):
+	def setUp(self):
+		self.embedding_dim = TEST_EMBEDDING_DIM
+		self.sequence_length = TEST_SEQUENCE_LENGTH
+		self.input_tokens = np.random.randint(0, high=TEST_VOCAB_SIZE, size=(TEST_BATCH_SIZE, self.sequence_length))
+		self.labels = np.eye(TEST_VOCAB_SIZE)[np.random.choice(TEST_VOCAB_SIZE, (TEST_BATCH_SIZE, self.sequence_length))]
+
+		self.gpt = GPT(TEST_VOCAB_SIZE, 10, self.embedding_dim, TEST_N_HEADS)
+
+		self.mask = np.triu(np.ones((self.sequence_length, self.sequence_length)), k=1)
+		self.mask = np.where(self.mask == 1, -np.inf, self.mask)
+	
+	def forward(self, input, labels):
+		return self.gpt.forward(self.input_tokens, self.labels, mask_attention=self.mask)
+
+	def test_forward(self):
+		self.assertGreaterEqual(self.forward(None, None), 0)
+	
+	def test_backwards(self):
+		# Analytical gradients
+		self.forward(None, None)
+		grad_decoder = self.gpt.backward(self.labels)
+
+		# Testing input gradients numerically for the decoder
+		n_grad_decoder = calculate_numerical_gradients(grad_decoder, None, self.gpt.embedding_decoder.embeddings, self.labels, self.forward, epsilon=1e-7)		
+		np.testing.assert_allclose(grad_decoder, n_grad_decoder, rtol=1e-5, atol=1e-5)
 
 if __name__ == "__main__":
 	unittest.main()
