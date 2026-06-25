@@ -34,6 +34,12 @@ class Linear:
 		self.grad_weights = None
 		self.grad_bias = None
 	
+	def get_params(self):
+		if self.include_bias:
+			return {"layer_name": "Linear", "layer_parameters": [(self.weights, self.grad_weights), (self.bias, self.grad_bias)], "children": None}
+		else:
+			return {"layer_name": "Linear", "layer_parameters": [(self.weights, self.grad_weights)], "children": None}
+	
 	def forward(self, inputs):
 		self.inputs = inputs
 		if self.include_bias:
@@ -76,6 +82,9 @@ class FeedForwardNetwork:
 		self.activation = ReLU()
 		self.linear2 = Linear(hidden_units, output_units)
 	
+	def get_params(self):
+		return {"layer_name": "FNN", "layer_parameters": None, "children": [self.linear1.get_params(), self.linear2.get_params()]}
+	
 	def forward(self, inputs):
 		x = self.linear1.forward(inputs)
 		x = self.activation.forward(x)
@@ -105,6 +114,9 @@ class LayerNorm:
 		# Gradients
 		self.grad_gain = None
 		self.grad_bias = None
+	
+	def get_params(self):
+		return {"layer_name": "LayerNorm", "layer_parameters": [(self.gain, self.grad_gain), (self.bias, self.grad_bias)], "children": None}
 
 	def forward(self, inputs):
 		epsilon = 1e-5
@@ -168,6 +180,11 @@ class MultiHeadAttention:
 		self.keys_matrix = None
 		self.values_matrix = None
 		self.attention_weights = None
+	
+	def get_params(self):
+		return {"layer_name": "MultiHeadAttention", 
+		  "layer_parameters": None, 
+		  "children": [self.query_linear.get_params(), self.key_linear.get_params(), self.value_linear.get_params(), self.final_projection.get_params()]}
 	
 	def forward(self, inputs, mask = None):
 		B, T, D = inputs.shape
@@ -334,6 +351,11 @@ class EmbeddingLayer:
 		self.embeddings = np.random.randn(vocab_size, embedding_dim) * 0.02
 		self.inputs = None
 
+		self.grad_embeddings = None
+	
+	def get_params(self):
+		return {"layer_name": "EmbeddingLayer", "layer_parameters": [(self.embeddings, self.grad_embeddings)], "children": None}
+
 	def forward(self, inputs):
 		self.inputs = inputs
 		return self.embeddings[inputs]
@@ -342,6 +364,7 @@ class EmbeddingLayer:
 		grad_embeddings = np.zeros(self.embeddings.shape)
 		np.add.at(grad_embeddings, self.inputs, prev_grad)
 
+		self.grad_embeddings = grad_embeddings
 		return grad_embeddings
 	
 class PositionalEncodings:
@@ -380,6 +403,10 @@ class EncoderBlock:
 		self.layernorm2 = LayerNorm(dim_model)
 		self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
 	
+	def get_params(self):
+		return {"layer_name": "EncoderBlock", "layer_parameters": None, 
+		  "children": [self.layernorm1.get_params(), self.multi_head_attention.get_params(), self.layernorm2.get_params(), self.ffn.get_params()]}
+	
 	def forward(self, inputs, padding_mask = None):
 		if self.ln_position == "post":
 			out = inputs + self.multi_head_attention.forward(inputs)
@@ -414,6 +441,17 @@ class DecoderBlock:
 
 		self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
 		self.layernorm3 = LayerNorm(dim_model)
+	
+	def get_params(self):
+		return {"layer_name": "EncoderBlock", "layer_parameters": None,
+		  "children": [
+			  self.multi_head_attention.get_params(), 
+			  self.layernorm1.get_params(),
+			  self.cross_attention.get_params(),
+			  self.layernorm2.get_params(), 
+			  self.ffn.get_params(),
+			  self.layernorm3.get_params()
+		]}
 	
 	def forward(self, queries_input, keys_inputs, values_inputs, mask_attention = None, padding_mask = None):
 		if self.ln_position == "post":
@@ -472,6 +510,17 @@ class Transformer:
 		# Final Layer
 		self.final_linear = Linear(dim_model, self.vocab_size)
 		self.loss_function = CrossEntropyWithSoftmax()
+	
+	def get_params(self):
+		encoder_dict = {"layer_name": "Encoder", "layer_parameters": None, 
+			"children": [self.embedding_encoder.get_params()] + [enc.get_params() for enc in self.encoder_blocks]}
+		
+		decoder_dict = {"layer_name": "Decoder", "layer_parameters": None, 
+			"children": [self.embedding_decoder.get_params()] + [dec.get_params() for dec in self.decoder_blocks]}
+		
+		final_linear_layer = self.final_linear.get_params()
+		
+		return [encoder_dict, decoder_dict, final_linear_layer]
 	
 	def forward(self, input_tokens_encoder, input_tokens_decoder, labels, mask_attention = None, padding_mask_encoder = None, padding_mask_decoder = None):
 		B_e, _ = input_tokens_encoder.shape
@@ -543,6 +592,15 @@ class DecoderOnlyBlock:
 		self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
 		self.layernorm2 = LayerNorm(dim_model)
 	
+	def get_params(self):
+		return {"layer_name": "EncoderBlock", "layer_parameters": None,
+		  "children": [
+			  self.multi_head_attention.get_params(), 
+			  self.layernorm1.get_params(),
+			  self.ffn.get_params(),
+			  self.layernorm2.get_params()
+		]}
+	
 	def forward(self, inputs, mask_attention = None, padding_mask = None):
 		if self.ln_position == "post":
 			out = inputs + self.multi_head_attention.forward(inputs, mask=mask_attention)
@@ -584,6 +642,12 @@ class GPT:
 		self.final_layernorm = LayerNorm(dim_model)
 		self.final_linear = Linear(dim_model, self.vocab_size)
 		self.loss_function = CrossEntropyWithSoftmax()
+	
+	def get_params(self):
+		decoder_dict = {"layer_name": "Decoder", "layer_parameters": None, 
+			"children": [self.embedding_decoder.get_params()] + [dec.get_params() for dec in self.decoder_blocks]}
+		
+		return [decoder_dict, self.final_layernorm.get_params(),self.final_linear.get_params()]
 	
 	def forward(self, input_tokens_decoder, labels, mask_attention = None, padding_mask = None):
 		B_d, T_d = input_tokens_decoder.shape

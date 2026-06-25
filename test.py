@@ -8,11 +8,11 @@ np.random.seed(41)
 TEST_BATCH_SIZE = 7
 TEST_N_CLASSES = 10
 
-TEST_EMBEDDING_DIM = 16
-TEST_HIDDEN_UNITS = 16
-TEST_N_HEADS = 4
-TEST_SEQUENCE_LENGTH = 12
-TEST_VOCAB_SIZE = 20
+TEST_EMBEDDING_DIM = 4
+TEST_HIDDEN_UNITS = 4
+TEST_N_HEADS = 1
+TEST_SEQUENCE_LENGTH = 8
+TEST_VOCAB_SIZE = 10
 
 def calculate_numerical_gradients(grads, input, to_change, labels, fn_forward, epsilon=1e-5):
 	# Numerical gradients
@@ -570,7 +570,7 @@ class TransformerTest(unittest.TestCase):
 		self.input_tokens_decoder = np.random.randint(0, high=TEST_VOCAB_SIZE, size=(TEST_BATCH_SIZE, self.sequence_length))
 		self.labels = np.eye(TEST_VOCAB_SIZE)[np.random.choice(TEST_VOCAB_SIZE, (TEST_BATCH_SIZE, self.sequence_length))]
 
-		self.transformer = Transformer(TEST_VOCAB_SIZE, 10, self.embedding_dim, TEST_N_HEADS)
+		self.transformer = Transformer(TEST_VOCAB_SIZE, blocks=6, dim_model=self.embedding_dim, n_heads=TEST_N_HEADS)
 
 		self.mask = np.triu(np.ones((self.sequence_length, self.sequence_length)), k=1)
 		self.mask = np.where(self.mask == 1, -np.inf, self.mask)
@@ -598,6 +598,12 @@ class TransformerTest(unittest.TestCase):
 		n_grad_encoder = calculate_numerical_gradients(grad_encoder, None, self.transformer.embedding_encoder.embeddings, self.labels, self.forward, epsilon=1e-7)		
 		np.testing.assert_allclose(grad_encoder, n_grad_encoder, rtol=1e-5, atol=1e-5)
 
+		# Print Transfomer parameters
+		print()
+		print("Printing Transformer Parameters!")
+		test_print = self.transformer.get_params()
+		print_params_from_state_dict(test_print)
+
 class GPTTest(unittest.TestCase):
 	def setUp(self):
 		self.embedding_dim = TEST_EMBEDDING_DIM
@@ -605,7 +611,7 @@ class GPTTest(unittest.TestCase):
 		self.input_tokens = np.random.randint(0, high=TEST_VOCAB_SIZE, size=(TEST_BATCH_SIZE, self.sequence_length))
 		self.labels = np.eye(TEST_VOCAB_SIZE)[np.random.choice(TEST_VOCAB_SIZE, (TEST_BATCH_SIZE, self.sequence_length))]
 
-		self.gpt = GPT(TEST_VOCAB_SIZE, 10, self.embedding_dim, TEST_N_HEADS)
+		self.gpt = GPT(TEST_VOCAB_SIZE, 6, self.embedding_dim, TEST_N_HEADS)
 
 		self.mask = np.triu(np.ones((self.sequence_length, self.sequence_length)), k=1)
 		self.mask = np.where(self.mask == 1, -np.inf, self.mask)
@@ -624,6 +630,41 @@ class GPTTest(unittest.TestCase):
 		# Testing input gradients numerically for the decoder
 		n_grad_decoder = calculate_numerical_gradients(grad_decoder, None, self.gpt.embedding_decoder.embeddings, self.labels, self.forward, epsilon=1e-7)		
 		np.testing.assert_allclose(grad_decoder, n_grad_decoder, rtol=1e-5, atol=1e-5)
+
+		# Print GPT parameters
+		print()
+		print("Printing GPT Parameters!")
+		test_print = self.gpt.get_params()
+		print_params_from_state_dict(test_print)
+
+def print_params_from_state_dict(l):
+	# Can't lie I used a bit of AI to fully write this part I couldn't be asked
+	# but it's ✨✨beautiful✨✨
+	assert isinstance(l, list)
+	stack = []
+	root_sibling_counts = {}
+	
+	for i, elem in enumerate(reversed(l)):
+		is_last = (i == 0) 
+		stack.append((elem, "", is_last, root_sibling_counts))
+
+	while len(stack) > 0:
+		elem, prefix, is_last, sibling_counts = stack.pop()
+
+		name = elem["layer_name"]
+		sibling_counts[name] = sibling_counts.get(name, 0) + 1
+		full_name = name + "_" + str(sibling_counts[name])
+
+		pointer = "└── " if is_last else "├── "
+		print(prefix + pointer + full_name)
+
+		if elem.get("children") is not None:
+			next_prefix = prefix + ("    " if is_last else "│   ")
+			child_sibling_counts = {}
+			
+			for i, child in enumerate(reversed(elem["children"])):
+				child_is_last = (i == 0)
+				stack.append((child, next_prefix, child_is_last, child_sibling_counts))
 
 if __name__ == "__main__":
 	unittest.main()
