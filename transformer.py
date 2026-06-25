@@ -29,6 +29,10 @@ class Linear:
 			self.bias = np.zeros((1, output_units))
 		self.inputs = None
 		self.include_bias = include_bias
+
+		# Gradients
+		self.grad_weights = None
+		self.grad_bias = None
 	
 	def forward(self, inputs):
 		self.inputs = inputs
@@ -49,7 +53,11 @@ class Linear:
 		else:
 			dL_dB = None
 
-		return dL_dA, dL_dW, dL_dB
+		# Save gradients
+		self.grad_weights = dL_dW
+		self.grad_bias = dL_dB
+
+		return dL_dA
 
 class ReLU:
 	def __init__(self):
@@ -72,15 +80,13 @@ class FeedForwardNetwork:
 		x = self.linear1.forward(inputs)
 		x = self.activation.forward(x)
 		x = self.linear2.forward(x)
-
 		return x
 	
 	def backward(self, prev_grad):
-		dx, _, _   = self.linear2.backward(prev_grad)
-		dx = self.activation.backward(dx)
-		dx, dL_dW1, dL_dB1 = self.linear1.backward(dx)
-
-		return dx, dL_dW1, dL_dB1
+		prev_grad = self.linear2.backward(prev_grad)
+		prev_grad = self.activation.backward(prev_grad)
+		prev_grad = self.linear1.backward(prev_grad)
+		return prev_grad
 
 class LayerNorm:
 	def __init__(self, input_dim):
@@ -95,6 +101,10 @@ class LayerNorm:
 		self.var = None
 		self.std = None
 		self.out = None
+
+		# Gradients
+		self.grad_gain = None
+		self.grad_bias = None
 
 	def forward(self, inputs):
 		epsilon = 1e-5
@@ -118,7 +128,11 @@ class LayerNorm:
 		dL_dGain = np.sum(prev_grad * (self.mu / self.std), axis=0, keepdims=True)
 		dL_dB = np.sum(prev_grad, axis=0, keepdims=True)
 
-		return dL_dX, dL_dGain, dL_dB
+		# Save gradients
+		self.grad_gain = dL_dGain
+		self.grad_bias = dL_dB
+
+		return dL_dX
 	
 class Softmax:
 	def __init__(self):
@@ -199,7 +213,7 @@ class MultiHeadAttention:
 		B, T, D = prev_grad.shape
 		assert D == self.dim_out
 
-		prev_grad, _, _ = self.final_projection.backward(prev_grad)
+		prev_grad = self.final_projection.backward(prev_grad)
 
 		prev_grad = np.reshape(prev_grad, (B, T, self.n_heads, self.dim_out // self.n_heads))
 		
@@ -223,14 +237,14 @@ class MultiHeadAttention:
 		dL_dKeys = np.reshape(dL_dKeys, (B, T, self.dim_out))
 		dL_dQueries = np.reshape(dL_dQueries, (B, T, self.dim_out))
 
-		dL_dA_value_linear, grad_value_linear, _ = self.value_linear.backward(dL_dValue)
-		dL_dA_key_linear, grad_key_linear, _ = self.key_linear.backward(dL_dKeys)
-		dL_dA_query_linear, grad_query_linear, _ = self.query_linear.backward(dL_dQueries)
+		dL_dA_value_linear = self.value_linear.backward(dL_dValue)
+		dL_dA_key_linear = self.key_linear.backward(dL_dKeys)
+		dL_dA_query_linear = self.query_linear.backward(dL_dQueries)
 
 		grad_in = dL_dA_value_linear + dL_dA_key_linear + dL_dA_query_linear
 
 		# Return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
-		return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
+		return grad_in
 
 class CrossAttention(MultiHeadAttention):
 	def __init__(self, dim_in, dim_out, n_heads):
@@ -281,7 +295,7 @@ class CrossAttention(MultiHeadAttention):
 		T_k = self.keys_matrix.shape[2]
 		assert D == self.dim_out
 
-		prev_grad, _, _ = self.final_projection.backward(prev_grad)
+		prev_grad = self.final_projection.backward(prev_grad)
 
 		prev_grad = np.reshape(prev_grad, (B, T_q, self.n_heads, self.dim_out // self.n_heads))
 		
@@ -305,15 +319,15 @@ class CrossAttention(MultiHeadAttention):
 		dL_dKeys = np.reshape(dL_dKeys, (B, T_k, self.dim_out))
 		dL_dQueries = np.reshape(dL_dQueries, (B, T_q, self.dim_out))
 
-		dL_dA_value_linear, grad_value_linear, _ = self.value_linear.backward(dL_dValue)
-		dL_dA_key_linear, grad_key_linear, _ = self.key_linear.backward(dL_dKeys)
-		dL_dA_query_linear, grad_query_linear, _ = self.query_linear.backward(dL_dQueries)
+		dL_dA_value_linear = self.value_linear.backward(dL_dValue)
+		dL_dA_key_linear = self.key_linear.backward(dL_dKeys)
+		dL_dA_query_linear = self.query_linear.backward(dL_dQueries)
 
 		grad_decoder = dL_dA_query_linear
 		grad_encoder = dL_dA_value_linear + dL_dA_key_linear
 
 		# Return grad_in, grad_query_linear, grad_key_linear, grad_value_linear
-		return grad_decoder, grad_encoder, grad_query_linear, grad_key_linear, grad_value_linear
+		return grad_decoder, grad_encoder
 
 class EmbeddingLayer:
 	def __init__(self, vocab_size, embedding_dim):
@@ -379,14 +393,14 @@ class EncoderBlock:
 	
 	def backward(self, prev_grad):
 		if self.ln_position == "post":
-			prev_grad = self.layernorm2.backward(prev_grad)[0]
-			prev_grad = prev_grad + self.ffn.backward(prev_grad)[0]
-			prev_grad = self.layernorm1.backward(prev_grad)[0]
-			return prev_grad + self.multi_head_attention.backward(prev_grad)[0]
+			prev_grad = self.layernorm2.backward(prev_grad)
+			prev_grad = prev_grad + self.ffn.backward(prev_grad)
+			prev_grad = self.layernorm1.backward(prev_grad)
+			return prev_grad + self.multi_head_attention.backward(prev_grad)
 		
 		elif self.ln_position == "pre":
-			prev_grad = prev_grad + self.layernorm2.backward(self.ffn.backward(prev_grad)[0])[0]
-			return prev_grad + self.layernorm1.backward(self.multi_head_attention.backward(prev_grad)[0])[0]
+			prev_grad = prev_grad + self.layernorm2.backward(self.ffn.backward(prev_grad))
+			return prev_grad + self.layernorm1.backward(self.multi_head_attention.backward(prev_grad))
 
 class DecoderBlock:
 	def __init__(self, dim_model, n_heads, ln_position="post"):
@@ -421,23 +435,23 @@ class DecoderBlock:
 	
 	def backward(self, prev_grad):
 		if self.ln_position == "post":
-			prev_grad = self.layernorm3.backward(prev_grad)[0]
-			prev_grad = prev_grad + self.ffn.backward(prev_grad)[0]
+			prev_grad = self.layernorm3.backward(prev_grad)
+			prev_grad = prev_grad + self.ffn.backward(prev_grad)
 
-			prev_grad = self.layernorm2.backward(prev_grad)[0]
-			grad_decoder, grad_encoder, _, _, _ = self.cross_attention.backward(prev_grad)
+			prev_grad = self.layernorm2.backward(prev_grad)
+			grad_decoder, grad_encoder = self.cross_attention.backward(prev_grad)
 			prev_grad = prev_grad + grad_decoder
 
-			prev_grad = self.layernorm1.backward(prev_grad)[0]
-			prev_grad = prev_grad + self.multi_head_attention.backward(prev_grad)[0]
+			prev_grad = self.layernorm1.backward(prev_grad)
+			prev_grad = prev_grad + self.multi_head_attention.backward(prev_grad)
 		
 		elif self.ln_position == "pre":
-			prev_grad = prev_grad + self.layernorm3.backward(self.ffn.backward(prev_grad.copy())[0])[0]
+			prev_grad = prev_grad + self.layernorm3.backward(self.ffn.backward(prev_grad.copy()))
 
-			grad_decoder, grad_encoder, _, _, _ = self.cross_attention.backward(prev_grad.copy())
-			prev_grad = prev_grad + self.layernorm2.backward(grad_decoder)[0]
+			grad_decoder, grad_encoder = self.cross_attention.backward(prev_grad.copy())
+			prev_grad = prev_grad + self.layernorm2.backward(grad_decoder)
 			
-			prev_grad = prev_grad + self.layernorm1.backward(self.multi_head_attention.backward(prev_grad.copy())[0])[0]
+			prev_grad = prev_grad + self.layernorm1.backward(self.multi_head_attention.backward(prev_grad.copy()))
 		
 		return prev_grad, grad_encoder
 	
@@ -497,7 +511,7 @@ class Transformer:
 		grad = self.loss_function.backward(labels_flat)
 
 		grad = np.reshape(grad, (B, T, self.vocab_size))
-		grad, _, _ = self.final_linear.backward(grad)
+		grad = self.final_linear.backward(grad)
 
 		# Backward pass for decoder
 		for idx, decoder in enumerate(reversed(self.decoder_blocks)):
@@ -545,15 +559,15 @@ class DecoderOnlyBlock:
 	
 	def backward(self, prev_grad):
 		if self.ln_position == "post":
-			prev_grad = self.layernorm2.backward(prev_grad)[0]
-			prev_grad = prev_grad + self.ffn.backward(prev_grad)[0]
+			prev_grad = self.layernorm2.backward(prev_grad)
+			prev_grad = prev_grad + self.ffn.backward(prev_grad)
 
-			prev_grad = self.layernorm1.backward(prev_grad)[0]
-			prev_grad = prev_grad + self.multi_head_attention.backward(prev_grad)[0]
+			prev_grad = self.layernorm1.backward(prev_grad)
+			prev_grad = prev_grad + self.multi_head_attention.backward(prev_grad)
 		
 		elif self.ln_position == "pre":
-			prev_grad = prev_grad + self.layernorm2.backward(self.ffn.backward(prev_grad.copy())[0])[0]
-			prev_grad = prev_grad + self.layernorm1.backward(self.multi_head_attention.backward(prev_grad.copy())[0])[0]
+			prev_grad = prev_grad + self.layernorm2.backward(self.ffn.backward(prev_grad.copy()))
+			prev_grad = prev_grad + self.layernorm1.backward(self.multi_head_attention.backward(prev_grad.copy()))
 		
 		return prev_grad
 
@@ -599,8 +613,8 @@ class GPT:
 		grad = self.loss_function.backward(labels_flat)
 
 		grad = np.reshape(grad, (B, T, self.vocab_size))
-		grad, _, _ = self.final_linear.backward(grad)
-		grad, _, _ = self.final_layernorm.backward(grad)
+		grad = self.final_linear.backward(grad)
+		grad = self.final_layernorm.backward(grad)
 
 		# Backward pass for decoder
 		for decoder in reversed(self.decoder_blocks):
