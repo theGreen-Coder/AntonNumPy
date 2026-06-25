@@ -116,6 +116,8 @@ class LayerNorm:
 		self.grad_bias = None
 	
 	def get_params(self):
+		assert self.gain.shape == self.grad_gain.shape
+		assert self.bias.shape == self.grad_bias.shape
 		return {"layer_name": "LayerNorm", "layer_parameters": [(self.gain, self.grad_gain), (self.bias, self.grad_bias)], "children": None}
 
 	def forward(self, inputs):
@@ -137,8 +139,10 @@ class LayerNorm:
 	  				(1/(self.std[..., np.newaxis]) + (np.expand_dims(self.mu, axis=-1) * np.expand_dims(self.mu, axis=-2))/(np.power(self.std[..., np.newaxis], 3)))),
 			  	axis=-2)
 		dL_dX = direct_path - indirect_path
-		dL_dGain = np.sum(prev_grad * (self.mu / self.std), axis=0, keepdims=True)
-		dL_dB = np.sum(prev_grad, axis=0, keepdims=True)
+		dL_dGain = np.sum(np.sum(prev_grad * (self.mu / self.std), axis=0, keepdims=True), axis=1)
+		
+
+		dL_dB = np.sum(np.sum(prev_grad, axis=0, keepdims=True), axis=1)
 
 		# Save gradients
 		self.grad_gain = dL_dGain
@@ -583,7 +587,7 @@ class Transformer:
 		return grad_decoder, grad_encoder
 
 class DecoderOnlyBlock:
-	def __init__(self, dim_model, n_heads, ln_position="post"):
+	def __init__(self, dim_model, n_heads, ln_position="pre"):
 		self.ln_position = ln_position
 
 		self.multi_head_attention = MultiHeadAttention(dim_model, dim_model, n_heads) # Masked
@@ -630,7 +634,7 @@ class DecoderOnlyBlock:
 		return prev_grad
 
 class GPT:
-	def __init__(self, vocab_size, blocks, dim_model, n_heads, ln_position="post"):
+	def __init__(self, vocab_size, blocks, dim_model, n_heads, ln_position="pre"):
 		self.vocab_size = vocab_size
 
 		# Decoder
