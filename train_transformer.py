@@ -1,0 +1,94 @@
+import numpy as np
+from transformer import *
+from data.date_data import *
+
+# Hyperparameters
+VOCAB_SIZE = 131
+EMBEDDING_DIM = 64
+N_HEADS = 4
+N_BLOCKS = 2
+LEARNING_RATE = 0.005
+BATCH_SIZE = 8
+EPOCHS = 4000
+
+TRAINING_SIZE = 8
+TEST_SIZE = 20
+TOTAL_DATASET = TRAINING_SIZE + TEST_SIZE
+
+def update_parameters(l, lr):
+	assert isinstance(l, list)
+	stack = l
+
+	while len(stack) > 0:
+		elem = stack.pop()
+
+		if elem["layer_parameters"]:
+			for params_tuple in elem["layer_parameters"]:
+				params, params_grad = params_tuple
+				params += - lr * params_grad
+				
+		if elem.get("children") is not None:
+			stack.extend(elem["children"])
+
+def get_batches(batch_size, x_encoder, x_decoder, targets):
+	batches = []
+	m = x_decoder.shape[0]
+	
+	i = 0
+	while i < m:
+		start = i
+		end = i + batch_size
+		
+		if end >= m:
+			batches.append((x_encoder[start:], x_decoder[start:], targets[start:]))
+		else:
+			batches.append((x_encoder[start:end], x_decoder[start:end], targets[start:end]))
+		
+		i += batch_size
+	
+	return batches
+
+if __name__ == "__main__":
+	inputs_encoder, inputs_decoder, loss_targets = generate_random_date_dataset(dt.datetime(year=1500, month=1, day=1), dt.datetime(year=2026, month=6, day=25), TOTAL_DATASET)
+
+	train_inputs_encoder, train_inputs_decoder, train_loss_targets = inputs_encoder[:-TEST_SIZE,:], inputs_decoder[:-TEST_SIZE,:], loss_targets[:-TEST_SIZE,:]
+	test_inputs_encoder, test_inputs_decoder, test_loss_targets = inputs_encoder[-TEST_SIZE:,:], inputs_decoder[-TEST_SIZE:,:], loss_targets[-TEST_SIZE:,:]
+
+	print(train_inputs_encoder.shape)
+	print(train_inputs_decoder.shape)
+	print(train_loss_targets.shape)
+
+	print(test_inputs_encoder.shape)
+	print(test_inputs_decoder.shape)
+	print(test_loss_targets.shape)
+
+	training_batches = get_batches(BATCH_SIZE, train_inputs_encoder, train_inputs_decoder, train_loss_targets)
+	model = Transformer(VOCAB_SIZE, blocks=N_BLOCKS, dim_model=EMBEDDING_DIM, n_heads=N_HEADS, ln_position="pre")
+
+	att_mask = np.triu(np.ones((train_inputs_decoder.shape[1], train_inputs_decoder.shape[1])), k=1)
+	att_mask = np.where(att_mask == 1, -np.inf, att_mask)
+
+	# Plotting stuff
+	for epoch in range(EPOCHS):
+		for batch_idx, (x_encoder, x_decoder, targs) in enumerate(training_batches):
+			y_targets = np.eye(VOCAB_SIZE)[targs]
+
+			# Forward pass
+			loss = model.forward(
+				input_tokens_encoder=x_encoder, 
+				input_tokens_decoder=x_decoder, 
+				labels=y_targets, 
+				mask_attention=att_mask)
+			
+			# Backward pass
+			model.backward(labels=y_targets)
+			model_parameters = model.get_params()
+			update_parameters(model_parameters, LEARNING_RATE)
+
+			print(f"Epoch: {epoch+1:03d}/{EPOCHS:03d}"
+				f" | Batch {batch_idx:03d}/{len(training_batches):03d}"
+				f" | Train Loss: {loss:.2f}")
+			
+			# # Logging
+			# if batch_idx % 10 == 0:
+				
