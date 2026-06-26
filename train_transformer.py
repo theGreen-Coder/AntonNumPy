@@ -54,6 +54,10 @@ if __name__ == "__main__":
 	train_inputs_encoder, train_inputs_decoder, train_loss_targets = inputs_encoder[:-TEST_SIZE,:], inputs_decoder[:-TEST_SIZE,:], loss_targets[:-TEST_SIZE,:]
 	test_inputs_encoder, test_inputs_decoder, test_loss_targets = inputs_encoder[-TEST_SIZE:,:], inputs_decoder[-TEST_SIZE:,:], loss_targets[-TEST_SIZE:,:]
 
+	test_phrase = test_inputs_encoder[0,:]
+	test_phrase_str = tokens_to_string(test_phrase)
+	print(test_phrase_str)
+
 	print(train_inputs_encoder.shape)
 	print(train_inputs_decoder.shape)
 	print(train_loss_targets.shape)
@@ -85,10 +89,10 @@ if __name__ == "__main__":
 			model_parameters = model.get_params()
 			update_parameters(model_parameters, LEARNING_RATE)
 
-			print(f"Epoch: {epoch+1:03d}/{EPOCHS:03d}"
-				f" | Batch {batch_idx:03d}/{len(training_batches):03d}"
-				f" | Train Loss: {loss:.2f}")
-			
-			# # Logging
-			# if batch_idx % 10 == 0:
-				
+			if batch_idx % 10 == 0:
+				print(f"Epoch: {epoch+1:03d}/{EPOCHS:03d}"
+					f" | Batch {batch_idx:03d}/{len(training_batches):03d}"
+					f" | Train Loss: {loss:.2f}")
+
+# def greedy_inference(encoder_input, decoder):
+

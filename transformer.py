@@ -13,12 +13,12 @@ class CrossEntropyWithSoftmax:
 		self.softmax_out = softmax_out
 
 		# Cross-entropy loss (assuming one-hot encoding) per sample
-		loss = -np.sum((np.log(softmax_out + 1e-9) * labels)) / (logits.shape[0] * logits.shape[1])
+		loss = -np.sum((np.log(softmax_out + 1e-9) * labels)) / logits.shape[0]
 
 		return loss
 	
 	def backward(self, labels):
-		batch_size = labels.shape[0] * labels.shape[1]
+		batch_size = labels.shape[0]
 		# Analytically derived gradient of cross entropy + softmax combined
 		return (self.softmax_out - labels) / batch_size
 
