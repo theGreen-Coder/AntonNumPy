@@ -5,22 +5,35 @@ class CrossEntropyWithSoftmax:
 		self.softmax_out = None
 	
 	def forward(self, logits, labels):
+		assert len(logits.shape) == 3
+		B, T, V = logits.shape
+
+		out_flat = np.reshape(logits, (B * T, V))
+		labels_flat = np.reshape(labels, (B * T, V))
+
 		# Softmax is shift-invariant so we substract max_logit for numerical stability
-		max_logit = np.max(logits, axis=-1, keepdims=True)
+		max_logit = np.max(out_flat, axis=-1, keepdims=True)
 		
 		# Softmax output
-		softmax_out = np.exp(logits - max_logit) / np.sum(np.exp(logits - max_logit), axis=-1, keepdims=True)
+		softmax_out = np.exp(out_flat - max_logit) / np.sum(np.exp(out_flat - max_logit), axis=-1, keepdims=True)
 		self.softmax_out = softmax_out
 
 		# Cross-entropy loss (assuming one-hot encoding) per sample
-		loss = -np.sum((np.log(softmax_out + 1e-9) * labels)) / logits.shape[0]
+		loss = -np.sum((np.log(softmax_out + 1e-9) * labels_flat)) / out_flat.shape[0]
 
-		return loss
+		return np.sum(loss)
 	
 	def backward(self, labels):
-		batch_size = labels.shape[0]
+		assert len(labels.shape) == 3
+		B, T, V = labels.shape
+
+		labels_flat = np.reshape(labels, (B * T, V))
+
+		batch_size = labels_flat.shape[0]
 		# Analytically derived gradient of cross entropy + softmax combined
-		return (self.softmax_out - labels) / batch_size
+		grad = (self.softmax_out - labels_flat) / batch_size
+
+		return np.reshape(grad, (B, T, V))
 
 class Linear:
 	def __init__(self, input_units, output_units, include_bias=True):
@@ -526,7 +539,7 @@ class Transformer:
 		
 		return [encoder_dict, decoder_dict, final_linear_layer]
 	
-	def forward(self, input_tokens_encoder, input_tokens_decoder, labels, mask_attention = None, padding_mask_encoder = None, padding_mask_decoder = None):
+	def forward(self, input_tokens_encoder, input_tokens_decoder, mask_attention = None, padding_mask_encoder = None, padding_mask_decoder = None):
 		B_e, _ = input_tokens_encoder.shape
 		B_d, T_d = input_tokens_decoder.shape
 		assert B_e == B_d
@@ -551,19 +564,9 @@ class Transformer:
 				padding_mask=padding_mask_decoder
 			)
 		
-		out = self.final_linear.forward(out_d)
-		out_flat = np.reshape(out, (B_d * T_d, self.vocab_size))
-		labels_flat = np.reshape(labels, (B_d * T_d, self.vocab_size))
-		loss = self.loss_function.forward(out_flat, labels_flat)
-		return np.sum(loss)
+		return self.final_linear.forward(out_d)
 	
-	def backward(self, labels):
-		B, T, V = labels.shape
-
-		labels_flat = np.reshape(labels, (B * T, V))
-		grad = self.loss_function.backward(labels_flat)
-
-		grad = np.reshape(grad, (B, T, self.vocab_size))
+	def backward(self, grad):
 		grad = self.final_linear.backward(grad)
 
 		# Backward pass for decoder
@@ -653,9 +656,7 @@ class GPT:
 		
 		return [decoder_dict, self.final_layernorm.get_params(),self.final_linear.get_params()]
 	
-	def forward(self, input_tokens_decoder, labels, mask_attention = None, padding_mask = None):
-		B_d, T_d = input_tokens_decoder.shape
-
+	def forward(self, input_tokens_decoder, mask_attention = None, padding_mask = None):
 		# Decoder forward
 		out_d = self.embedding_decoder.forward(input_tokens_decoder)
 		out_d = self.positional_encodings_decoder.forward(out_d)
@@ -668,19 +669,9 @@ class GPT:
 			)
 		
 		out = self.final_layernorm.forward(out_d)
-		out = self.final_linear.forward(out)
-		out_flat = np.reshape(out, (B_d * T_d, self.vocab_size))
-		labels_flat = np.reshape(labels, (B_d * T_d, self.vocab_size))
-		loss = self.loss_function.forward(out_flat, labels_flat)
-		return np.sum(loss)
+		return self.final_linear.forward(out)
 	
-	def backward(self, labels):
-		B, T, V = labels.shape
-
-		labels_flat = np.reshape(labels, (B * T, V))
-		grad = self.loss_function.backward(labels_flat)
-
-		grad = np.reshape(grad, (B, T, self.vocab_size))
+	def backward(self, grad):
 		grad = self.final_linear.backward(grad)
 		grad = self.final_layernorm.backward(grad)
 

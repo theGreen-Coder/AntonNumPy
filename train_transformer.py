@@ -56,7 +56,6 @@ if __name__ == "__main__":
 
 	test_phrase = test_inputs_encoder[0,:]
 	test_phrase_str = tokens_to_string(test_phrase)
-	print(test_phrase_str)
 
 	print(train_inputs_encoder.shape)
 	print(train_inputs_decoder.shape)
@@ -68,6 +67,7 @@ if __name__ == "__main__":
 
 	training_batches = get_batches(BATCH_SIZE, train_inputs_encoder, train_inputs_decoder, train_loss_targets)
 	model = Transformer(VOCAB_SIZE, blocks=N_BLOCKS, dim_model=EMBEDDING_DIM, n_heads=N_HEADS, ln_position="pre")
+	loss_model = CrossEntropyWithSoftmax()
 
 	att_mask = np.triu(np.ones((train_inputs_decoder.shape[1], train_inputs_decoder.shape[1])), k=1)
 	att_mask = np.where(att_mask == 1, -np.inf, att_mask)
@@ -78,14 +78,15 @@ if __name__ == "__main__":
 			y_targets = np.eye(VOCAB_SIZE)[targs]
 
 			# Forward pass
-			loss = model.forward(
+			logits = model.forward(
 				input_tokens_encoder=x_encoder, 
 				input_tokens_decoder=x_decoder, 
-				labels=y_targets, 
 				mask_attention=att_mask)
+			loss = loss_model.forward(logits, y_targets)
 			
 			# Backward pass
-			model.backward(labels=y_targets)
+			grad = loss_model.backward(y_targets)
+			model.backward(grad)
 			model_parameters = model.get_params()
 			update_parameters(model_parameters, LEARNING_RATE)
 
