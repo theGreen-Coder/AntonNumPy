@@ -51,16 +51,16 @@ def date_to_tokens(date_string, start_end_tokens):
 		return [128] + [ord(c) for c in date_string] + [129]
 	return [ord(c) for c in date_string]
 
-def tokens_to_string(date_tokens):
+def tokens_to_string(date_tokens, special_tokens = True):
 	date_str = ""
 	for tok in date_tokens:
 		if tok <= 127:
 			date_str += chr(tok)
-		elif tok == 128:
+		elif tok == 128 and special_tokens:
 			date_str += "<|START|>"
-		elif tok == 129:
+		elif tok == 129 and special_tokens:
 			date_str += "<|END|>"
-		elif tok == 130:
+		elif tok == 130 and special_tokens:
 			date_str += "<|PAD|>"
 		
 	return date_str

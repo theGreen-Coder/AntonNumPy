@@ -71,8 +71,6 @@ def greedy_inference(input_date_string, model, max_tokens=50):
 		tokens.append(int(np.argmax(last_token)))
 	
 	return tokens_to_string(tokens, special_tokens=False)
-	print(tokens)
-	print(tokens_to_string(tokens))
 
 if __name__ == "__main__":
 	inputs_encoder, inputs_decoder, loss_targets = generate_random_date_dataset(dt.datetime(year=1500, month=1, day=1), dt.datetime(year=2026, month=6, day=25), TOTAL_DATASET)
