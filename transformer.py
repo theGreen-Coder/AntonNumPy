@@ -9,7 +9,7 @@ class CrossEntropyWithSoftmax:
 		B, T, V = logits.shape
 
 		out_flat = np.reshape(logits, (B * T, V))
-		labels_flat = np.reshape(labels, (B * T, V))
+		labels_flat = np.reshape(labels, (B * T))
 
 		# Softmax is shift-invariant so we substract max_logit for numerical stability
 		max_logit = np.max(out_flat, axis=-1, keepdims=True)
@@ -17,23 +17,20 @@ class CrossEntropyWithSoftmax:
 		# Softmax output
 		softmax_out = np.exp(out_flat - max_logit) / np.sum(np.exp(out_flat - max_logit), axis=-1, keepdims=True)
 		self.softmax_out = softmax_out
+		self.labels_flat = labels_flat
+		self.B = B
+		self.T = T
+		self.V = V
 
-		# Cross-entropy loss (assuming one-hot encoding) per sample
-		loss = -np.sum((np.log(softmax_out + 1e-9) * labels_flat)) / out_flat.shape[0]
-
-		return np.sum(loss)
+		# Cross-entropy loss per sample
+		return -np.sum((np.log(softmax_out[np.arange(B * T), labels_flat] + 1e-9))) / out_flat.shape[0]
 	
-	def backward(self, labels):
-		assert len(labels.shape) == 3
-		B, T, V = labels.shape
-
-		labels_flat = np.reshape(labels, (B * T, V))
-
-		batch_size = labels_flat.shape[0]
+	def backward(self):
 		# Analytically derived gradient of cross entropy + softmax combined
-		grad = (self.softmax_out - labels_flat) / batch_size
+		self.softmax_out[np.arange(self.B * self.T), self.labels_flat] -= 1
+		grad = self.softmax_out / (self.B * self.T)
 
-		return np.reshape(grad, (B, T, V))
+		return np.reshape(grad, (self.B, self.T, self.V))
 
 class Linear:
 	def __init__(self, input_units, output_units, include_bias=True):
@@ -683,3 +680,19 @@ class GPT:
 		grad = self.embedding_decoder.backward(grad)
 
 		return grad
+
+def update_parameters(l, lr):
+	assert isinstance(l, list)
+	stack = l
+
+	while len(stack) > 0:
+		elem = stack.pop()
+
+		if elem["layer_parameters"]:
+			for idx, params_tuple in enumerate(elem["layer_parameters"]):
+				params, params_grad = params_tuple
+				params += - lr * params_grad
+				elem["layer_parameters"][idx][1].fill(0.0)
+				
+		if elem.get("children") is not None:
+			stack.extend(elem["children"])

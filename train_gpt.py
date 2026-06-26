@@ -13,21 +13,6 @@ LEARNING_RATE = 0.1
 BATCH_SIZE = 1
 EPOCHS = 3000
 
-def update_parameters(l, lr):
-	assert isinstance(l, list)
-	stack = l
-
-	while len(stack) > 0:
-		elem = stack.pop()
-
-		if elem["layer_parameters"]:
-			for params_tuple in elem["layer_parameters"]:
-				params, params_grad = params_tuple
-				params += - lr * params_grad
-				
-		if elem.get("children") is not None:
-			stack.extend(elem["children"])
-
 def get_batches(batch_size, inputs, targets):
 	batches = []
 	m = inputs.shape[0]
@@ -92,9 +77,7 @@ if __name__ == "__main__":
 	att_mask = np.where(att_mask == 1, -np.inf, att_mask)
 
 	for epoch in range(EPOCHS):
-		for batch_idx, (input_tokens, targs) in enumerate(training_batches):
-			y_targets = np.eye(VOCAB_SIZE)[targs]
-
+		for batch_idx, (input_tokens, y_targets) in enumerate(training_batches):
 			# Forward pass
 			logits = model.forward(
 				input_tokens_decoder=input_tokens,
@@ -102,7 +85,7 @@ if __name__ == "__main__":
 			loss = loss_model.forward(logits, y_targets)
 			
 			# Backward pass
-			grad = loss_model.backward(y_targets)
+			grad = loss_model.backward()
 			model.backward(grad)
 			model_parameters = model.get_params()
 			update_parameters(model_parameters, LEARNING_RATE)

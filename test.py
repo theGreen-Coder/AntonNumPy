@@ -39,7 +39,7 @@ class TransformerTest(unittest.TestCase):
 		self.sequence_length = TEST_SEQUENCE_LENGTH
 		self.input_tokens_encoder = np.random.randint(0, high=TEST_VOCAB_SIZE, size=(TEST_BATCH_SIZE, self.sequence_length-5))
 		self.input_tokens_decoder = np.random.randint(0, high=TEST_VOCAB_SIZE, size=(TEST_BATCH_SIZE, self.sequence_length))
-		self.labels = np.eye(TEST_VOCAB_SIZE)[np.random.choice(TEST_VOCAB_SIZE, (TEST_BATCH_SIZE, self.sequence_length))]
+		self.labels = np.random.choice(TEST_VOCAB_SIZE, (TEST_BATCH_SIZE, self.sequence_length))
 
 		self.transformer = Transformer(TEST_VOCAB_SIZE, blocks=6, dim_model=self.embedding_dim, n_heads=TEST_N_HEADS)
 
@@ -62,7 +62,7 @@ class TransformerTest(unittest.TestCase):
 	def test_backwards(self):
 		# Analytical gradients
 		self.forward(None, None)
-		grad = self.loss_function.backward(self.labels)
+		grad = self.loss_function.backward()
 		grad_decoder, grad_encoder = self.transformer.backward(grad)
 
 		# Testing input gradients numerically for the decoder
@@ -88,7 +88,7 @@ class GPTTest(unittest.TestCase):
 		self.embedding_dim = TEST_EMBEDDING_DIM
 		self.sequence_length = TEST_SEQUENCE_LENGTH
 		self.input_tokens = np.random.randint(0, high=TEST_VOCAB_SIZE, size=(TEST_BATCH_SIZE, self.sequence_length))
-		self.labels = np.eye(TEST_VOCAB_SIZE)[np.random.choice(TEST_VOCAB_SIZE, (TEST_BATCH_SIZE, self.sequence_length))]
+		self.labels = np.random.choice(TEST_VOCAB_SIZE, (TEST_BATCH_SIZE, self.sequence_length))
 
 		self.gpt = GPT(TEST_VOCAB_SIZE, 6, self.embedding_dim, TEST_N_HEADS)
 
@@ -107,7 +107,7 @@ class GPTTest(unittest.TestCase):
 	def test_backwards(self):
 		# Analytical gradients
 		self.forward(None, None)
-		grad = self.loss_function.backward(self.labels)
+		grad = self.loss_function.backward()
 		grad_decoder = self.gpt.backward(grad)
 
 		def testing_function(params, params_grad):
