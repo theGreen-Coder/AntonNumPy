@@ -43,7 +43,7 @@ class TransformerTest(unittest.TestCase):
 
 		self.transformer = Transformer(TEST_VOCAB_SIZE, blocks=6, dim_model=self.embedding_dim, n_heads=TEST_N_HEADS)
 
-		self.loss_function = CrossEntropyWithSoftmax()
+		self.loss_function = Z_LossWithSoftmax()
 
 		self.mask = np.triu(np.ones((self.sequence_length, self.sequence_length)), k=1)
 		self.mask = np.where(self.mask == 1, -np.inf, self.mask)
@@ -92,7 +92,7 @@ class GPTTest(unittest.TestCase):
 
 		self.gpt = GPT(TEST_VOCAB_SIZE, 6, self.embedding_dim, TEST_N_HEADS)
 
-		self.loss_function = CrossEntropyWithSoftmax()
+		self.loss_function = Z_LossWithSoftmax()
 
 		self.mask = np.triu(np.ones((self.sequence_length, self.sequence_length)), k=1)
 		self.mask = np.where(self.mask == 1, -np.inf, self.mask)
@@ -143,13 +143,12 @@ def print_params_from_state_dict(l, test_fn = None):
 
 		test_result = ""
 		if test_fn is not None and elem["layer_parameters"]:
-			for params_tuple in elem["layer_parameters"]:
-				params, params_grad = params_tuple
-				try:
-					test_fn(params, params_grad)
-					test_result = " ✅"
-				except AssertionError:
-					test_result = " ❌"
+			params, params_grad = elem["layer_parameters"]
+			try:
+				test_fn(params, params_grad)
+				test_result = " ✅"
+			except AssertionError:
+				test_result = " ❌"
 
 		print(prefix + pointer + full_name + test_result)
 

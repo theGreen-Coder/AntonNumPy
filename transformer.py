@@ -31,24 +31,80 @@ class CrossEntropyWithSoftmax:
 		grad = self.softmax_out / (self.B * self.T)
 
 		return np.reshape(grad, (self.B, self.T, self.V))
+	
+	def get_name(self):
+		return "CrossEntropyWithSoftmax"
+	
+class Z_LossWithSoftmax:
+	def __init__(self, alpha = 1e-4):
+		self.alpha = alpha
+		self.log_softmax_z = None
+		self.softmax_out = None
+	
+	def forward(self, logits, labels):
+		assert len(logits.shape) == 3
+		B, T, V = logits.shape
+
+		out_flat = np.reshape(logits, (B * T, V))
+		labels_flat = np.reshape(labels, (B * T))
+
+		# Softmax is shift-invariant so we substract max_logit for numerical stability
+		max_logit = np.max(out_flat, axis=-1, keepdims=True)
+		
+		# Softmax output
+		exp_shifted = np.exp(out_flat - max_logit)
+		denominator = np.sum(exp_shifted, axis=-1, keepdims=True)
+		softmax_out = exp_shifted / denominator
+
+		self.log_softmax_z = np.log(denominator + 1e-9) + max_logit
+		self.softmax_out = softmax_out
+		self.labels_flat = labels_flat
+		self.B = B
+		self.T = T
+		self.V = V
+
+		# Cross-entropy loss per sample
+		loss_ce = -np.sum((np.log(softmax_out[np.arange(B * T), labels_flat] + 1e-9)))
+		loss_z = np.sum(self.alpha * np.square(self.log_softmax_z))
+		return (loss_ce + loss_z) / out_flat.shape[0]
+	
+	def backward(self):
+		# Analytically derived gradient of cross entropy + softmax combined
+		grad = self.softmax_out * (1 + 2 * self.alpha * self.log_softmax_z)
+		grad[np.arange(self.B * self.T), self.labels_flat] -= 1
+		grad = grad / (self.B * self.T)
+		
+		return np.reshape(grad, (self.B, self.T, self.V))
+	
+	def get_name(self):
+		return "Z_LossWithSoftmax"
 
 class Linear:
 	def __init__(self, input_units, output_units, include_bias=True):
-		self.weights = np.random.randn(input_units, output_units) * np.sqrt(2/input_units) # He initialization
+		self.weights = np.random.randn(input_units, output_units) * 0.02 # He initialization
 		if include_bias:
 			self.bias = np.zeros((1, output_units))
+			self.grad_bias = np.zeros(self.bias.shape)
 		self.inputs = None
 		self.include_bias = include_bias
 
 		# Gradients
-		self.grad_weights = None
-		self.grad_bias = None
+		self.grad_weights = np.zeros(self.weights.shape)
 	
 	def get_params(self):
 		if self.include_bias:
-			return {"layer_name": "Linear", "layer_parameters": [(self.weights, self.grad_weights), (self.bias, self.grad_bias)], "children": None}
+			return {"layer_name": "Linear", "layer_parameters": None, 
+				"children": [
+					{"layer_name": "weights", "layer_parameters": (self.weights, self.grad_weights), "children": None}, 
+					{"layer_name": "bias", "layer_parameters": (self.bias, self.grad_bias), "children": None}
+				]
+			}
 		else:
-			return {"layer_name": "Linear", "layer_parameters": [(self.weights, self.grad_weights)], "children": None}
+			return {"layer_name": "Linear", "layer_parameters": None,
+				"children": [
+					{"layer_name": "weights", "layer_parameters": (self.weights, self.grad_weights), "children": None}
+				]
+			}
 	
 	def forward(self, inputs):
 		self.inputs = inputs
@@ -66,12 +122,10 @@ class Linear:
 
 		if self.include_bias:
 			dL_dB = np.sum(prev_grad_flat, axis=0, keepdims=True)
-		else:
-			dL_dB = None
+			self.grad_bias += dL_dB
 
 		# Save gradients
-		self.grad_weights = dL_dW
-		self.grad_bias = dL_dB
+		self.grad_weights += dL_dW		
 
 		return dL_dA
 
@@ -122,13 +176,16 @@ class LayerNorm:
 		self.out = None
 
 		# Gradients
-		self.grad_gain = None
-		self.grad_bias = None
+		self.grad_gain = np.zeros(self.gain.shape)
+		self.grad_bias = np.zeros(self.bias.shape)
 	
 	def get_params(self):
-		assert self.gain.shape == self.grad_gain.shape
-		assert self.bias.shape == self.grad_bias.shape
-		return {"layer_name": "LayerNorm", "layer_parameters": [(self.gain, self.grad_gain), (self.bias, self.grad_bias)], "children": None}
+		return {"layer_name": "LayerNorm", "layer_parameters": None,
+				"children": [
+					{"layer_name": "gain", "layer_parameters": (self.gain, self.grad_gain), "children": None}, 
+					{"layer_name": "bias", "layer_parameters": (self.bias, self.grad_bias), "children": None}
+				]
+			}
 
 	def forward(self, inputs):
 		epsilon = 1e-5
@@ -155,8 +212,8 @@ class LayerNorm:
 		dL_dB = np.sum(np.sum(prev_grad, axis=0, keepdims=True), axis=1)
 
 		# Save gradients
-		self.grad_gain = dL_dGain
-		self.grad_bias = dL_dB
+		self.grad_gain += dL_dGain
+		self.grad_bias += dL_dB
 
 		return dL_dX
 	
@@ -365,10 +422,15 @@ class EmbeddingLayer:
 		self.embeddings = np.random.randn(vocab_size, embedding_dim) * 0.02
 		self.inputs = None
 
-		self.grad_embeddings = None
+		# Gradients
+		self.grad_embeddings = np.zeros(self.embeddings.shape)
 	
 	def get_params(self):
-		return {"layer_name": "EmbeddingLayer", "layer_parameters": [(self.embeddings, self.grad_embeddings)], "children": None}
+		return {"layer_name": "EmbeddingLayer", "layer_parameters": None,
+				"children": [
+					{"layer_name": "weights", "layer_parameters": (self.embeddings, self.grad_embeddings), "children": None}
+				]
+			}
 
 	def forward(self, inputs):
 		self.inputs = inputs
@@ -378,7 +440,7 @@ class EmbeddingLayer:
 		grad_embeddings = np.zeros(self.embeddings.shape)
 		np.add.at(grad_embeddings, self.inputs, prev_grad)
 
-		self.grad_embeddings = grad_embeddings
+		self.grad_embeddings += grad_embeddings
 		return grad_embeddings
 	
 class PositionalEncodings:
@@ -651,7 +713,7 @@ class GPT:
 		decoder_dict = {"layer_name": "Decoder", "layer_parameters": None, 
 			"children": [self.embedding_decoder.get_params()] + [dec.get_params() for dec in self.decoder_blocks]}
 		
-		return [decoder_dict, self.final_layernorm.get_params(),self.final_linear.get_params()]
+		return [decoder_dict, self.final_layernorm.get_params(), self.final_linear.get_params()]
 	
 	def forward(self, input_tokens_decoder, mask_attention = None, padding_mask = None):
 		# Decoder forward
@@ -680,19 +742,3 @@ class GPT:
 		grad = self.embedding_decoder.backward(grad)
 
 		return grad
-
-def update_parameters(l, lr):
-	assert isinstance(l, list)
-	stack = l
-
-	while len(stack) > 0:
-		elem = stack.pop()
-
-		if elem["layer_parameters"]:
-			for idx, params_tuple in enumerate(elem["layer_parameters"]):
-				params, params_grad = params_tuple
-				params += - lr * params_grad
-				elem["layer_parameters"][idx][1].fill(0.0)
-				
-		if elem.get("children") is not None:
-			stack.extend(elem["children"])

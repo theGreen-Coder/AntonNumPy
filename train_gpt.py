@@ -1,17 +1,30 @@
-import tiktoken
+import random
 import numpy as np
+from datetime import datetime
+
 from transformer import *
+from optimizer import *
+
+import wandb
+from minbpe.minbpe import BasicTokenizer
 
 # Hyperparameters
-VOCAB_SIZE = 50257 # GPT-2 tokenizer vocab size
+VOCAB_SIZE = 1000
 EMBEDDING_DIM = 64
-N_HEADS = 4
-N_BLOCKS = 2
+N_HEADS = 8
+N_BLOCKS = 5
 SEQUENCE_LENGTH = 16
 
-LEARNING_RATE = 0.1
-BATCH_SIZE = 1
-EPOCHS = 3000
+LEARNING_RATE = 0.001
+BETA1 = 0.9
+BETA2 = 0.999
+WEIGHT_DECAY = 0
+
+BATCH_SIZE = 32
+EPOCHS = 10
+LOSS_FUNCTION = Z_LossWithSoftmax()
+
+START_STRING = "Citizen: "
 
 def get_batches(batch_size, inputs, targets):
 	batches = []
@@ -61,23 +74,51 @@ def greedy_inference(start_string, model, tokenizer, max_tokens=50):
 	return tokenizer.decode(tokens)
 
 if __name__ == "__main__":
-	f = open("data/TinyShakespeare.txt")
-	text = f.read()
-	tokenizer = tiktoken.encoding_for_model("gpt2")
+	now = datetime.now()
+	run = wandb.init(
+		entity="greencode-org-other",
+		project="NumPy GPT Training",
+		name=f"{LOSS_FUNCTION.get_name()}_lr_{LEARNING_RATE}_ep_{EPOCHS}_{now.strftime('%d-%m_%H:%M')}",
+		config={
+			"loss_function": LOSS_FUNCTION.get_name(),
+			"learning_rate": LEARNING_RATE,
+			"beta1": BETA1,
+			"beta2": BETA2,
+			"weight_decay": WEIGHT_DECAY,
+			"epochs": EPOCHS,
+			"batch_size": BATCH_SIZE,
+			"embedding_dimension": EMBEDDING_DIM,
+			"n_heads": N_HEADS,
+			"n_blocks": N_BLOCKS,
+			"sequence_length": SEQUENCE_LENGTH,
+			"vocab_size": VOCAB_SIZE,
+		},
+	)
 
+	with open("data/TinyShakespeare.txt", "r", encoding="utf-8") as f:
+		text = f.read()
+	tokenizer = BasicTokenizer()
+	tokenizer.load("toy.model")
+
+	print("Encoding tokens!")
 	tokens = np.array(tokenizer.encode(text))
+	print("Finished encoding tokens!")
 	
 	input_sequences, target_sequences = split_tokens_to_sequences(tokens, SEQUENCE_LENGTH)
-	training_batches = get_batches(BATCH_SIZE, input_sequences, target_sequences)[:1]
+	training_batches = get_batches(BATCH_SIZE, input_sequences, target_sequences)
 
 	model = GPT(VOCAB_SIZE, blocks=N_BLOCKS, dim_model=EMBEDDING_DIM, n_heads=N_HEADS, ln_position="pre")
-	loss_model = CrossEntropyWithSoftmax()
+	optimizer = AdamW(model, beta1=BETA1, beta2=BETA2, weight_decay=WEIGHT_DECAY)
+	loss_model = LOSS_FUNCTION
 
 	att_mask = np.triu(np.ones((SEQUENCE_LENGTH, SEQUENCE_LENGTH)), k=1)
 	att_mask = np.where(att_mask == 1, -np.inf, att_mask)
 
 	for epoch in range(EPOCHS):
 		for batch_idx, (input_tokens, y_targets) in enumerate(training_batches):
+			# Zero out gradients
+			optimizer.zero_out_gradients()
+
 			# Forward pass
 			logits = model.forward(
 				input_tokens_decoder=input_tokens,
@@ -87,14 +128,18 @@ if __name__ == "__main__":
 			# Backward pass
 			grad = loss_model.backward()
 			model.backward(grad)
-			model_parameters = model.get_params()
-			update_parameters(model_parameters, LEARNING_RATE)
+			gradient_norm = optimizer.get_gradient_norm()
+			optimizer.update_parameters(LEARNING_RATE)
 
-			print()
-			print(f"Epoch: {epoch+1:03d}/{EPOCHS:03d}"
+			if batch_idx % 25 == 0:
+				print()
+				print(f"Epoch: {epoch+1:03d}/{EPOCHS:03d}"
 					f" | Batch {batch_idx:03d}/{len(training_batches):03d}"
+					f" | Norm {gradient_norm:.2f}"
 					f" | Train Loss: {loss:.2f}")
-			
-			start_string_test = "Citizen"
-			output = greedy_inference(start_string_test, model, tokenizer=tokenizer, max_tokens=20)
-			print(f"Input: {start_string_test}, Output: {output}")
+				output = greedy_inference(START_STRING, model, tokenizer=tokenizer, max_tokens=30)
+				print(f"Output: {output}")
+
+			run.log({"loss": loss, "gradient_norm": gradient_norm})
+
+		random.shuffle(training_batches)
