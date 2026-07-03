@@ -10,21 +10,21 @@ from minbpe.minbpe import BasicTokenizer
 
 # Hyperparameters
 VOCAB_SIZE = 1000
-EMBEDDING_DIM = 64
-N_HEADS = 8
-N_BLOCKS = 5
-SEQUENCE_LENGTH = 16
+EMBEDDING_DIM = 128
+N_HEADS = 4
+N_BLOCKS = 4
+SEQUENCE_LENGTH = 64
 
-LEARNING_RATE_MAX = 0.003
-LEARNING_RATE_MIN = 0.0008
+LEARNING_RATE_MAX = 0.001
+LEARNING_RATE_MIN = 0.0002
 WARMUP_ITERATIONS = 500
-TOTAL_ITERATIONS = 5000
+TOTAL_ITERATIONS = 8000
 BETA1 = 0.9
-BETA2 = 0.999
-WEIGHT_DECAY = 0.005
+BETA2 = 0.95
+WEIGHT_DECAY = 0.01
 
-BATCH_SIZE = 32
-EPOCHS = 20
+BATCH_SIZE = 16
+EPOCHS = 30
 
 START_STRING = "Citizen: "
 
@@ -140,7 +140,7 @@ if __name__ == "__main__":
 			# Backward pass
 			grad = loss_function.backward()
 			model.backward(grad)
-			gradient_norm = optimizer.get_gradient_norm()
+			gradient_norm = optimizer.clip_grad_norm(max_norm=1.0)
 			optimizer.update_parameters()
 			
 			print(f"Epoch: {epoch+1:03d}/{EPOCHS:03d}"

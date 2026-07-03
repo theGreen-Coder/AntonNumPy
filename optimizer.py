@@ -48,6 +48,14 @@ class Optimizer:
 			sum += np.sum(np.square(theta_grad))
 
 		return np.sqrt(sum)
+	
+	def clip_grad_norm(self, max_norm=1.0):
+		norm = self.get_gradient_norm()
+		for param in self.params:
+			full_name, theta, theta_grad = param
+			theta_grad *= max_norm/(norm + 1e-6)
+		
+		return norm
 
 class SGD(Optimizer):
 	def __init__(self, model):
@@ -91,7 +99,11 @@ class AdamW(Optimizer):
 			v_t_corrected = self.v_t[idx] / (1 - (self.beta2**self.t))
 
 			lr = self.lr_schedule.get_lr(self.t)
-			theta += - lr * (m_t_corrected/(np.sqrt(v_t_corrected) + 1e-8) + self.weight_decay * theta)
+
+			if ".weights" in full_name:
+				theta += - lr * (m_t_corrected/(np.sqrt(v_t_corrected) + 1e-8) + self.weight_decay * theta)
+			else:
+				theta += - lr * m_t_corrected/(np.sqrt(v_t_corrected) + 1e-8)
 	
 	def get_name(self):
 		return "AdamW"

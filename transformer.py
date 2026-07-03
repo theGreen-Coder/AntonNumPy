@@ -125,7 +125,7 @@ class Linear:
 			self.grad_bias += dL_dB
 
 		# Save gradients
-		self.grad_weights += dL_dW		
+		self.grad_weights += dL_dW
 
 		return dL_dA
 
@@ -660,7 +660,7 @@ class DecoderOnlyBlock:
 
 		# Residual Stream Scaling
 		self.ffn.linear2.weights *= res_weight_init_scale
-		self.multi_head_attention.final_projection *= res_weight_init_scale
+		self.multi_head_attention.final_projection.weights *= res_weight_init_scale
 	
 	def get_params(self):
 		return {"layer_name": "EncoderBlock", "layer_parameters": None,
