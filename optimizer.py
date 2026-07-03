@@ -57,13 +57,17 @@ class SGD(Optimizer):
 		for param in self.params:
 			full_name, theta, theta_grad = param
 			theta -= lr * theta_grad
+	
+	def get_name():
+		return "SGD"
 
 class AdamW(Optimizer):
-	def __init__(self, model, beta1=0.9, beta2=0.999, weight_decay=0.0):
+	def __init__(self, model, lr_schedule, beta1=0.9, beta2=0.999, weight_decay=0.0):
 		super().__init__(model)
 		self.beta1 = beta1
 		self.beta2 = beta2
 		self.weight_decay = weight_decay
+		self.lr_schedule = lr_schedule
 		self.t = 0
 
 		self.m_t = []
@@ -74,7 +78,7 @@ class AdamW(Optimizer):
 			self.m_t.append(np.zeros(theta_grad.shape))
 			self.v_t.append(np.zeros(theta_grad.shape))
 
-	def update_parameters(self, lr):
+	def update_parameters(self):
 		self.t += 1
 
 		for idx, param in enumerate(self.params):
@@ -86,5 +90,38 @@ class AdamW(Optimizer):
 			m_t_corrected = self.m_t[idx] / (1 - (self.beta1**self.t))
 			v_t_corrected = self.v_t[idx] / (1 - (self.beta2**self.t))
 
+			lr = self.lr_schedule.get_lr(self.t)
 			theta += - lr * (m_t_corrected/(np.sqrt(v_t_corrected) + 1e-8) + self.weight_decay * theta)
+	
+	def get_name(self):
+		return "AdamW"
 
+class ConstantLR:
+	def __init__(self, lr):
+		self.lr = lr
+	
+	def get_lr(self, iteration):
+		return self.lr
+
+	def get_last_lr(self):
+		return self.lr
+
+class CosineDecayWithWarmupLR:
+	def __init__(self, lr_max, lr_min, warmup_iter, total_iter):
+		self.lr = None
+		self.lr_max = lr_max
+		self.lr_min = lr_min
+		self.warmup_iter = warmup_iter
+		self.total_iter = total_iter
+	
+	def get_lr(self, iteration):
+		if iteration <= self.warmup_iter:
+			self.lr = (iteration/self.warmup_iter) * self.lr_max
+		elif iteration > self.total_iter:
+			self.lr = self.lr_min
+		else:
+			self.lr = self.lr_min + 0.5 * (self.lr_max - self.lr_min) * (1 + np.cos(np.pi * ((iteration - self.warmup_iter) / (self.total_iter - self.warmup_iter))))
+		return self.lr
+	
+	def get_last_lr(self):
+		return self.lr

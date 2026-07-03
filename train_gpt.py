@@ -15,14 +15,16 @@ N_HEADS = 8
 N_BLOCKS = 5
 SEQUENCE_LENGTH = 16
 
-LEARNING_RATE = 0.001
+LEARNING_RATE_MAX = 0.003
+LEARNING_RATE_MIN = 0.0008
+WARMUP_ITERATIONS = 500
+TOTAL_ITERATIONS = 5000
 BETA1 = 0.9
 BETA2 = 0.999
-WEIGHT_DECAY = 0
+WEIGHT_DECAY = 0.005
 
 BATCH_SIZE = 32
-EPOCHS = 10
-LOSS_FUNCTION = Z_LossWithSoftmax()
+EPOCHS = 20
 
 START_STRING = "Citizen: "
 
@@ -54,14 +56,13 @@ def split_tokens_to_sequences(tokens, seq_len):
 	
 	return np.array(input_sequences[:-1]), np.array(target_sequences[:-1])
 
-def greedy_inference(start_string, model, tokenizer, max_tokens=50):
-	assert isinstance(start_string, str) == True
-
+def greedy_inference(start_string, model, tokenizer, seq_len, max_tokens=50):
 	tokens = tokenizer.encode(start_string)
+	output_tokens = tokens.copy()
 
-	while len(tokens) < max_tokens:
+	while len(output_tokens) < max_tokens:
 		inference_mask = np.triu(np.ones((len(tokens), len(tokens))), k=1)
-		inference_mask = np.where(inference_mask == 1, -np.inf, inference_mask)
+		inference_mask = np.where(inference_mask == 1, -np.inf, 0.0)
 		
 		logits = model.forward(
 			input_tokens_decoder=np.array([tokens]), 
@@ -69,32 +70,17 @@ def greedy_inference(start_string, model, tokenizer, max_tokens=50):
 		)
 
 		last_token = logits[0,-1,:]
-		tokens.append(int(np.argmax(last_token)))
+		predicted_token = int(np.argmax(last_token))
+
+		tokens.append(predicted_token)
+		output_tokens.append(predicted_token)
+
+		if len(tokens) >= seq_len + 1:
+			tokens = tokens[1:]
 	
-	return tokenizer.decode(tokens)
+	return tokenizer.decode(output_tokens)
 
 if __name__ == "__main__":
-	now = datetime.now()
-	run = wandb.init(
-		entity="greencode-org-other",
-		project="NumPy GPT Training",
-		name=f"{LOSS_FUNCTION.get_name()}_lr_{LEARNING_RATE}_ep_{EPOCHS}_{now.strftime('%d-%m_%H:%M')}",
-		config={
-			"loss_function": LOSS_FUNCTION.get_name(),
-			"learning_rate": LEARNING_RATE,
-			"beta1": BETA1,
-			"beta2": BETA2,
-			"weight_decay": WEIGHT_DECAY,
-			"epochs": EPOCHS,
-			"batch_size": BATCH_SIZE,
-			"embedding_dimension": EMBEDDING_DIM,
-			"n_heads": N_HEADS,
-			"n_blocks": N_BLOCKS,
-			"sequence_length": SEQUENCE_LENGTH,
-			"vocab_size": VOCAB_SIZE,
-		},
-	)
-
 	with open("data/TinyShakespeare.txt", "r", encoding="utf-8") as f:
 		text = f.read()
 	tokenizer = BasicTokenizer()
@@ -108,11 +94,37 @@ if __name__ == "__main__":
 	training_batches = get_batches(BATCH_SIZE, input_sequences, target_sequences)
 
 	model = GPT(VOCAB_SIZE, blocks=N_BLOCKS, dim_model=EMBEDDING_DIM, n_heads=N_HEADS, ln_position="pre")
-	optimizer = AdamW(model, beta1=BETA1, beta2=BETA2, weight_decay=WEIGHT_DECAY)
-	loss_model = LOSS_FUNCTION
+	lr_schedule = CosineDecayWithWarmupLR(lr_max=LEARNING_RATE_MAX, lr_min=LEARNING_RATE_MIN, warmup_iter=WARMUP_ITERATIONS, total_iter=TOTAL_ITERATIONS)
+	optimizer = AdamW(model, lr_schedule=lr_schedule, beta1=BETA1, beta2=BETA2, weight_decay=WEIGHT_DECAY)
+	loss_function = Z_LossWithSoftmax()
 
 	att_mask = np.triu(np.ones((SEQUENCE_LENGTH, SEQUENCE_LENGTH)), k=1)
 	att_mask = np.where(att_mask == 1, -np.inf, att_mask)
+
+	now = datetime.now()
+	run = wandb.init(
+		entity="greencode-org-other",
+		project="NumPy GPT Training",
+		name=f"{optimizer.get_name()}_{loss_function.get_name()}_lr{LEARNING_RATE_MAX}_bs{BATCH_SIZE}_ep{EPOCHS}",
+		config={
+			"loss_function": loss_function.get_name(),
+			"optimizer": optimizer.get_name(),
+			"learning_rate_max": LEARNING_RATE_MAX,
+			"learning_rate_min": LEARNING_RATE_MIN,
+			"warmup_iterations": WARMUP_ITERATIONS,
+			"total_iterations": TOTAL_ITERATIONS,
+			"beta1": BETA1,
+			"beta2": BETA2,
+			"weight_decay": WEIGHT_DECAY,
+			"epochs": EPOCHS,
+			"batch_size": BATCH_SIZE,
+			"embedding_dimension": EMBEDDING_DIM,
+			"n_heads": N_HEADS,
+			"n_blocks": N_BLOCKS,
+			"sequence_length": SEQUENCE_LENGTH,
+			"vocab_size": VOCAB_SIZE,
+		},
+	)
 
 	for epoch in range(EPOCHS):
 		for batch_idx, (input_tokens, y_targets) in enumerate(training_batches):
@@ -123,23 +135,25 @@ if __name__ == "__main__":
 			logits = model.forward(
 				input_tokens_decoder=input_tokens,
 				mask_attention=att_mask)
-			loss = loss_model.forward(logits, y_targets)
+			loss = loss_function.forward(logits, y_targets)
 			
 			# Backward pass
-			grad = loss_model.backward()
+			grad = loss_function.backward()
 			model.backward(grad)
 			gradient_norm = optimizer.get_gradient_norm()
-			optimizer.update_parameters(LEARNING_RATE)
-
-			if batch_idx % 25 == 0:
-				print()
-				print(f"Epoch: {epoch+1:03d}/{EPOCHS:03d}"
+			optimizer.update_parameters()
+			
+			print(f"Epoch: {epoch+1:03d}/{EPOCHS:03d}"
 					f" | Batch {batch_idx:03d}/{len(training_batches):03d}"
 					f" | Norm {gradient_norm:.2f}"
+					f" | LR {lr_schedule.get_last_lr()}"
 					f" | Train Loss: {loss:.2f}")
-				output = greedy_inference(START_STRING, model, tokenizer=tokenizer, max_tokens=30)
+
+			if batch_idx % 200 == 0:
+				print("Trying out inference")
+				output = greedy_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=100)
 				print(f"Output: {output}")
 
-			run.log({"loss": loss, "gradient_norm": gradient_norm})
+			run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr()})
 
 		random.shuffle(training_batches)
