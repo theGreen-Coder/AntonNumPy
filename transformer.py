@@ -81,7 +81,7 @@ class Z_LossWithSoftmax:
 
 class Linear:
 	def __init__(self, input_units, output_units, include_bias=True):
-		self.weights = np.random.randn(input_units, output_units) * 0.02 # He initialization
+		self.weights = np.random.randn(input_units, output_units) * 0.02
 		if include_bias:
 			self.bias = np.zeros((1, output_units))
 			self.grad_bias = np.zeros(self.bias.shape)
@@ -649,7 +649,7 @@ class Transformer:
 		return grad_decoder, grad_encoder
 
 class DecoderOnlyBlock:
-	def __init__(self, dim_model, n_heads, ln_position="pre"):
+	def __init__(self, dim_model, n_heads, ln_position="pre", res_weight_init_scale = 1):
 		self.ln_position = ln_position
 
 		self.multi_head_attention = MultiHeadAttention(dim_model, dim_model, n_heads) # Masked
@@ -657,6 +657,10 @@ class DecoderOnlyBlock:
 
 		self.ffn = FeedForwardNetwork(dim_model, 4 * dim_model, dim_model)
 		self.layernorm2 = LayerNorm(dim_model)
+
+		# Residual Stream Scaling
+		self.ffn.linear2.weights *= res_weight_init_scale
+		self.multi_head_attention.final_projection *= res_weight_init_scale
 	
 	def get_params(self):
 		return {"layer_name": "EncoderBlock", "layer_parameters": None,
@@ -702,7 +706,8 @@ class GPT:
 		# Decoder
 		self.embedding_decoder = EmbeddingLayer(vocab_size, embedding_dim=dim_model)
 		self.positional_encodings_decoder = PositionalEncodings(dim_model)
-		self.decoder_blocks = [DecoderOnlyBlock(dim_model, n_heads, ln_position) for _ in range(blocks)]
+		res_weight_init_scale = (2 * blocks)**(-0.5)
+		self.decoder_blocks = [DecoderOnlyBlock(dim_model, n_heads, ln_position, res_weight_init_scale) for _ in range(blocks)]
 
 		# Final Layer
 		self.final_layernorm = LayerNorm(dim_model)
