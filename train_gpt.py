@@ -1,6 +1,8 @@
 import random
 import numpy as np
+from tqdm import tqdm
 from datetime import datetime
+import joblib
 
 from transformer import *
 from optimizer import *
@@ -9,16 +11,14 @@ import wandb
 from minbpe.minbpe import BasicTokenizer
 
 # Hyperparameters
-VOCAB_SIZE = 1000
-EMBEDDING_DIM = 128
-N_HEADS = 4
+VOCAB_SIZE = 2500
+EMBEDDING_DIM = 256
+N_HEADS = 8
 N_BLOCKS = 4
-SEQUENCE_LENGTH = 64
+SEQUENCE_LENGTH = 128
 
 LEARNING_RATE_MAX = 0.001
-LEARNING_RATE_MIN = 0.0002
-WARMUP_ITERATIONS = 500
-TOTAL_ITERATIONS = 8000
+LEARNING_RATE_MIN = 0.0001
 BETA1 = 0.9
 BETA2 = 0.95
 WEIGHT_DECAY = 0.01
@@ -26,7 +26,7 @@ WEIGHT_DECAY = 0.01
 BATCH_SIZE = 16
 EPOCHS = 30
 
-START_STRING = "Citizen: "
+START_STRING = "\n"
 
 def get_batches(batch_size, inputs, targets):
 	batches = []
@@ -80,11 +80,47 @@ def greedy_inference(start_string, model, tokenizer, seq_len, max_tokens=50):
 	
 	return tokenizer.decode(output_tokens)
 
+def sample_inference(start_string, model, tokenizer, seq_len, top_k=50, max_tokens=50):
+	assert len(start_string) <= seq_len
+	tokens = tokenizer.encode(start_string)
+	output_tokens = tokens.copy()
+
+	for _ in tqdm(range(max_tokens - len(output_tokens))):
+		inference_mask = np.triu(np.ones((len(tokens), len(tokens))), k=1)
+		inference_mask = np.where(inference_mask == 1, -np.inf, 0.0)
+		
+		logits = model.forward(
+			input_tokens_decoder=np.array([tokens]), 
+			mask_attention=inference_mask
+		)
+
+		last_token = logits[0,-1,:]
+		indices = np.argsort(last_token)
+
+		# Topk
+		remove_indices = indices[:-top_k]
+		last_token[remove_indices] = -np.inf
+		
+		# Softmax to do multinomial sampling
+		max_logit = np.max(last_token, axis=-1, keepdims=True)
+		softmax_out = np.exp(last_token - max_logit) / np.sum(np.exp(last_token - max_logit), axis=-1, keepdims=True)
+		sample = np.random.multinomial(1, softmax_out, size=1)
+
+		predicted_token = int(np.argmax(sample))
+
+		tokens.append(predicted_token)
+		output_tokens.append(predicted_token)
+
+		if len(tokens) >= seq_len + 1:
+			tokens = tokens[1:]
+	
+	return tokenizer.decode(output_tokens)
+
 if __name__ == "__main__":
 	with open("data/TinyShakespeare.txt", "r", encoding="utf-8") as f:
 		text = f.read()
 	tokenizer = BasicTokenizer()
-	tokenizer.load("toy.model")
+	tokenizer.load("toy2500.model")
 
 	print("Encoding tokens!")
 	tokens = np.array(tokenizer.encode(text))
@@ -92,6 +128,10 @@ if __name__ == "__main__":
 	
 	input_sequences, target_sequences = split_tokens_to_sequences(tokens, SEQUENCE_LENGTH)
 	training_batches = get_batches(BATCH_SIZE, input_sequences, target_sequences)
+
+	TOTAL_TRAINING_STEPS = len(training_batches) * EPOCHS
+	WARMUP_ITERATIONS = int(TOTAL_TRAINING_STEPS * 0.03)
+	TOTAL_ITERATIONS = int(TOTAL_TRAINING_STEPS * 0.8)
 
 	model = GPT(VOCAB_SIZE, blocks=N_BLOCKS, dim_model=EMBEDDING_DIM, n_heads=N_HEADS, ln_position="pre")
 	lr_schedule = CosineDecayWithWarmupLR(lr_max=LEARNING_RATE_MAX, lr_min=LEARNING_RATE_MIN, warmup_iter=WARMUP_ITERATIONS, total_iter=TOTAL_ITERATIONS)
@@ -157,3 +197,10 @@ if __name__ == "__main__":
 			run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr()})
 
 		random.shuffle(training_batches)
+	
+	joblib.dump(model, 'model_gpt.joblib')
+
+	output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=100000)
+
+	with open("data/infinite_shakespeare.txt", "w") as f:
+		f.write(output)
