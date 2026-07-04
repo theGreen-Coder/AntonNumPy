@@ -31,8 +31,8 @@ def generate_random_date_dataset(low_bound_date, top_bound_date, n_numbers):
 		if random_ordinal not in numbers_set:
 			random_date = dt.date.fromordinal(random_ordinal)
 			input_format = random_date.strftime(f"%d/%m/%Y")
-			# target_format = random_date.strftime(f"{day_words[random_date.day]} of %B, %Y")
-			target_format = random_date.strftime(f"%d/%m/%Y") # checking auto-encoding
+			target_format = random_date.strftime(f"{day_words[random_date.day]} of %B, %Y")
+			# target_format = random_date.strftime(f"%d/%m/%Y") # checking auto-encoding
 
 			inputs_encoder.append(date_to_tokens(input_format, False))
 

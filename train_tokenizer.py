@@ -6,8 +6,8 @@ if __name__ == "__main__":
 	
 	tokenizer = BasicTokenizer()
 	print("Start training")
-	tokenizer.train(text, 1000, verbose=True)
+	tokenizer.train(text, 2500, verbose=True)
 	print("Finish training")
 	print(text[:100])
 	print(tokenizer.encode(text[:100]))
-	tokenizer.save("toy")
+	tokenizer.save("toy2500")

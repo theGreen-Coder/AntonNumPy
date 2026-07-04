@@ -51,9 +51,11 @@ class Optimizer:
 	
 	def clip_grad_norm(self, max_norm=1.0):
 		norm = self.get_gradient_norm()
-		for param in self.params:
-			full_name, theta, theta_grad = param
-			theta_grad *= max_norm/(norm + 1e-6)
+
+		if abs(norm) > max_norm:
+			for param in self.params:
+				full_name, theta, theta_grad = param
+				theta_grad *= max_norm/(norm + 1e-6)
 		
 		return norm
 
@@ -104,6 +106,9 @@ class AdamW(Optimizer):
 				theta += - lr * (m_t_corrected/(np.sqrt(v_t_corrected) + 1e-8) + self.weight_decay * theta)
 			else:
 				theta += - lr * m_t_corrected/(np.sqrt(v_t_corrected) + 1e-8)
+	
+	def get_iteration(self):
+		return self.t
 	
 	def get_name(self):
 		return "AdamW"

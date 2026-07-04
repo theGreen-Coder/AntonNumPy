@@ -1,17 +1,27 @@
 import numpy as np
 from transformer import *
+from optimizer import *
 from data.date_data import *
+
+import wandb
+from tqdm import tqdm
 
 # Hyperparameters
 VOCAB_SIZE = 131
-EMBEDDING_DIM = 64
+EMBEDDING_DIM = 128
 N_HEADS = 4
-N_BLOCKS = 2
-LEARNING_RATE = 0.001
-BATCH_SIZE = 64
-EPOCHS = 30
+N_BLOCKS = 4
 
-TRAINING_SIZE = 20000
+LEARNING_RATE_MAX = 0.002
+LEARNING_RATE_MIN = 0.0001
+BETA1 = 0.9
+BETA2 = 0.95
+WEIGHT_DECAY = 0.1
+
+BATCH_SIZE = 64
+EPOCHS = 1
+
+TRAINING_SIZE = 50000
 TEST_SIZE = 200
 TOTAL_DATASET = TRAINING_SIZE + TEST_SIZE
 
@@ -50,9 +60,6 @@ def greedy_inference(input_date_string, model, max_tokens=50):
 		)
 
 		last_token = logits[0,-1,:]
-		# print(last_token)
-		# print(np.argmax(last_token))
-		# print(int(np.argmax(last_token)))
 		tokens.append(int(np.argmax(last_token)))
 	
 	return tokens_to_string(tokens, special_tokens=False)
@@ -69,40 +76,69 @@ if __name__ == "__main__":
 	test_target_phrase = test_inputs_decoder[0,:]
 	test_target_phrase = tokens_to_string(test_target_phrase, special_tokens=False)
 
-	print(train_inputs_encoder.shape)
-	print(train_inputs_decoder.shape)
-	print(train_loss_targets.shape)
-
-	print(test_inputs_encoder.shape)
-	print(test_inputs_decoder.shape)
-	print(test_loss_targets.shape)
-
 	training_batches = get_batches(BATCH_SIZE, train_inputs_encoder, train_inputs_decoder, train_loss_targets)
+
+	TOTAL_TRAINING_STEPS = len(training_batches) * EPOCHS
+	WARMUP_ITERATIONS = int(TOTAL_TRAINING_STEPS * 0.03)
+	TOTAL_ITERATIONS = int(TOTAL_TRAINING_STEPS * 0.8)
+
 	model = Transformer(VOCAB_SIZE, blocks=N_BLOCKS, dim_model=EMBEDDING_DIM, n_heads=N_HEADS, ln_position="pre")
-	loss_model = CrossEntropyWithSoftmax()
+	lr_schedule = CosineDecayWithWarmupLR(lr_max=LEARNING_RATE_MAX, lr_min=LEARNING_RATE_MIN, warmup_iter=WARMUP_ITERATIONS, total_iter=TOTAL_ITERATIONS)
+	optimizer = AdamW(model, lr_schedule=lr_schedule, beta1=BETA1, beta2=BETA2, weight_decay=WEIGHT_DECAY)
+	loss_function = Z_LossWithSoftmax()
 
 	att_mask = np.triu(np.ones((train_inputs_decoder.shape[1], train_inputs_decoder.shape[1])), k=1)
 	att_mask = np.where(att_mask == 1, -np.inf, att_mask)
 
+	run = wandb.init(
+		entity="greencode-org-other",
+		project="NumPy Transformer Training",
+		name=f"{optimizer.get_name()}_{loss_function.get_name()}_lr{LEARNING_RATE_MAX}_bs{BATCH_SIZE}_ep{EPOCHS}",
+		config={
+			"loss_function": loss_function.get_name(),
+			"optimizer": optimizer.get_name(),
+			"learning_rate_max": LEARNING_RATE_MAX,
+			"learning_rate_min": LEARNING_RATE_MIN,
+			"warmup_iterations": WARMUP_ITERATIONS,
+			"total_iterations": TOTAL_ITERATIONS,
+			"beta1": BETA1,
+			"beta2": BETA2,
+			"weight_decay": WEIGHT_DECAY,
+			"epochs": EPOCHS,
+			"batch_size": BATCH_SIZE,
+			"embedding_dimension": EMBEDDING_DIM,
+			"n_heads": N_HEADS,
+			"n_blocks": N_BLOCKS,
+			"vocab_size": VOCAB_SIZE,
+		},
+	)
+
 	for epoch in range(EPOCHS):
-		for batch_idx, (x_encoder, x_decoder, y_targets) in enumerate(training_batches):
+		for batch_idx, (x_encoder, x_decoder, y_targets) in enumerate(tqdm(training_batches)):
+			# Zero out gradients
+			optimizer.zero_out_gradients()
+
 			# Forward pass
 			logits = model.forward(
 				input_tokens_encoder=x_encoder, 
 				input_tokens_decoder=x_decoder, 
 				mask_attention=att_mask)
-			loss = loss_model.forward(logits, y_targets)
+			loss = loss_function.forward(logits, y_targets)
 			
 			# Backward pass
-			grad = loss_model.backward()
+			grad = loss_function.backward()
 			model.backward(grad)
-			model_parameters = model.get_params()
-			update_parameters(model_parameters, LEARNING_RATE)
+			gradient_norm = optimizer.clip_grad_norm(max_norm=1.0)
+			optimizer.update_parameters()
 
-			print()
 			print(f"Epoch: {epoch+1:03d}/{EPOCHS:03d}"
 					f" | Batch {batch_idx:03d}/{len(training_batches):03d}"
+					f" | Norm {gradient_norm:.2f}"
+					f" | LR {lr_schedule.get_last_lr()}"
 					f" | Train Loss: {loss:.2f}")
-				
-			output = greedy_inference(test_input_phrase_str, model, max_tokens=100)
-			print(f"Input: {test_input_phrase_str}, Target: {test_target_phrase}, Output: {output}")
+
+			if batch_idx % 5 == 0:
+				output = greedy_inference(test_input_phrase_str, model, max_tokens=100)
+				print(f"Input: {test_input_phrase_str}, Target: {test_target_phrase}, Output: {output}")
+			
+			run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr(), "iteration": optimizer.get_iteration()})

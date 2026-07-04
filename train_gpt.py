@@ -14,17 +14,19 @@ from minbpe.minbpe import BasicTokenizer
 VOCAB_SIZE = 2500
 EMBEDDING_DIM = 256
 N_HEADS = 8
-N_BLOCKS = 4
+N_BLOCKS = 5
 SEQUENCE_LENGTH = 128
 
-LEARNING_RATE_MAX = 0.001
+LEARNING_RATE_MAX = 0.002
 LEARNING_RATE_MIN = 0.0001
 BETA1 = 0.9
 BETA2 = 0.95
-WEIGHT_DECAY = 0.01
+WEIGHT_DECAY = 0.1
 
-BATCH_SIZE = 16
-EPOCHS = 30
+BATCH_SIZE = 64
+EPOCHS = 50
+
+VALIDATION_BATCHES = 4 # 64*4 = 256 examples
 
 START_STRING = "\n"
 
@@ -128,6 +130,10 @@ if __name__ == "__main__":
 	
 	input_sequences, target_sequences = split_tokens_to_sequences(tokens, SEQUENCE_LENGTH)
 	training_batches = get_batches(BATCH_SIZE, input_sequences, target_sequences)
+	random.shuffle(training_batches)
+
+	training_batches = training_batches[VALIDATION_BATCHES:]
+	testing_batches = training_batches[:VALIDATION_BATCHES]
 
 	TOTAL_TRAINING_STEPS = len(training_batches) * EPOCHS
 	WARMUP_ITERATIONS = int(TOTAL_TRAINING_STEPS * 0.03)
@@ -141,7 +147,6 @@ if __name__ == "__main__":
 	att_mask = np.triu(np.ones((SEQUENCE_LENGTH, SEQUENCE_LENGTH)), k=1)
 	att_mask = np.where(att_mask == 1, -np.inf, att_mask)
 
-	now = datetime.now()
 	run = wandb.init(
 		entity="greencode-org-other",
 		project="NumPy GPT Training",
@@ -166,8 +171,12 @@ if __name__ == "__main__":
 		},
 	)
 
+	wandb.define_metric("loss", step_metric="iteration")
+	wandb.define_metric("loss_val", step_metric="iteration")
+	
+	loss = testing_loss = 0
 	for epoch in range(EPOCHS):
-		for batch_idx, (input_tokens, y_targets) in enumerate(training_batches):
+		for batch_idx, (input_tokens, y_targets) in enumerate(tqdm(training_batches)):
 			# Zero out gradients
 			optimizer.zero_out_gradients()
 
@@ -188,13 +197,23 @@ if __name__ == "__main__":
 					f" | Norm {gradient_norm:.2f}"
 					f" | LR {lr_schedule.get_last_lr()}"
 					f" | Train Loss: {loss:.2f}")
+			
+			if batch_idx % 50 == 0:
+				for _, (input_tokens_testing, y_targets_testing) in enumerate(testing_batches):
+					logits_testing = model.forward(
+						input_tokens_decoder=input_tokens_testing,
+						mask_attention=att_mask)
+					testing_loss += loss_function.forward(logits_testing, y_targets_testing)
+				testing_loss = testing_loss / len(testing_batches)
+
+				run.log({"loss_val": testing_loss, "iteration": optimizer.get_iteration()})
 
 			if batch_idx % 200 == 0:
 				print("Trying out inference")
-				output = greedy_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=100)
+				output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=100)
 				print(f"Output: {output}")
 
-			run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr()})
+			run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr(), "iteration": optimizer.get_iteration()})
 
 		random.shuffle(training_batches)
 	
