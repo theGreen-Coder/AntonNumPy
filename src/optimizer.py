@@ -124,20 +124,20 @@ class ConstantLR:
 		return self.lr
 
 class CosineDecayWithWarmupLR:
-	def __init__(self, lr_max, lr_min, warmup_iter, total_iter):
+	def __init__(self, lr_max, lr_min, warmup_iter, cos_cycle_iters):
 		self.lr = None
 		self.lr_max = lr_max
 		self.lr_min = lr_min
 		self.warmup_iter = warmup_iter
-		self.total_iter = total_iter
+		self.cos_cycle_iters = cos_cycle_iters
 	
 	def get_lr(self, iteration):
 		if iteration <= self.warmup_iter:
 			self.lr = (iteration/self.warmup_iter) * self.lr_max
-		elif iteration > self.total_iter:
+		elif iteration > self.cos_cycle_iters:
 			self.lr = self.lr_min
 		else:
-			self.lr = self.lr_min + 0.5 * (self.lr_max - self.lr_min) * (1 + np.cos(np.pi * ((iteration - self.warmup_iter) / (self.total_iter - self.warmup_iter))))
+			self.lr = self.lr_min + 0.5 * (self.lr_max - self.lr_min) * (1 + np.cos(np.pi * ((iteration - self.warmup_iter) / (self.cos_cycle_iters - self.warmup_iter))))
 		return self.lr
 	
 	def get_last_lr(self):

@@ -1,32 +1,31 @@
+import wandb
+import joblib
 import random
 import numpy as np
 from tqdm import tqdm
-from datetime import datetime
-import joblib
 
-from transformer import *
-from optimizer import *
+from src.gpt import *
+from src.optimizer import *
+from src.tokenizer import Tokenizer
 
-import wandb
-from minbpe.minbpe import BasicTokenizer
-
-# Hyperparameters
-VOCAB_SIZE = 2500
-EMBEDDING_DIM = 256
-N_HEADS = 8
+# Hyperparameters model
+VOCAB_SIZE = 10_000
+EMBEDDING_DIM = 200
+N_HEADS = 5
 N_BLOCKS = 5
 SEQUENCE_LENGTH = 128
 
+# Hyperparameters optimization
 LEARNING_RATE_MAX = 0.002
 LEARNING_RATE_MIN = 0.0001
 BETA1 = 0.9
 BETA2 = 0.95
 WEIGHT_DECAY = 0.1
 
+# Hyperparameters training
 BATCH_SIZE = 64
 EPOCHS = 50
-
-VALIDATION_BATCHES = 4 # 64*4 = 256 examples
+VALIDATION_BATCHES = 4
 
 START_STRING = "\n"
 
@@ -119,66 +118,76 @@ def sample_inference(start_string, model, tokenizer, seq_len, top_k=50, max_toke
 	return tokenizer.decode(output_tokens)
 
 if __name__ == "__main__":
-	with open("data/TinyShakespeare.txt", "r", encoding="utf-8") as f:
+	with open("data/shakespeare_all.txt", "r", encoding="utf-8") as f:
 		text = f.read()
-	tokenizer = BasicTokenizer()
-	tokenizer.load("toy2500.model")
+
+	tokenizer = Tokenizer.from_files(
+		vocab_path="tokenizers/shakespear10k_vocab.json", 
+		merges_path="tokenizers/shakespear10k_merges.json", 
+		special_tokens=["<|endoftext|>"]
+	)
 
 	print("Encoding tokens!")
 	tokens = np.array(tokenizer.encode(text))
+	print(tokens)
+	print(len(tokens))
 	print("Finished encoding tokens!")
 	
 	input_sequences, target_sequences = split_tokens_to_sequences(tokens, SEQUENCE_LENGTH)
+	print(input_sequences)
+	print(target_sequences)
 	training_batches = get_batches(BATCH_SIZE, input_sequences, target_sequences)
+	print(training_batches)
+	print(len(training_batches))
 	random.shuffle(training_batches)
+	print(len(training_batches))
 
 	training_batches = training_batches[VALIDATION_BATCHES:]
 	testing_batches = training_batches[:VALIDATION_BATCHES]
+	print(len(training_batches))
 
 	TOTAL_TRAINING_STEPS = len(training_batches) * EPOCHS
 	WARMUP_ITERATIONS = int(TOTAL_TRAINING_STEPS * 0.03)
 	TOTAL_ITERATIONS = int(TOTAL_TRAINING_STEPS * 0.8)
 
 	model = GPT(VOCAB_SIZE, blocks=N_BLOCKS, dim_model=EMBEDDING_DIM, n_heads=N_HEADS, ln_position="pre")
-	lr_schedule = CosineDecayWithWarmupLR(lr_max=LEARNING_RATE_MAX, lr_min=LEARNING_RATE_MIN, warmup_iter=WARMUP_ITERATIONS, total_iter=TOTAL_ITERATIONS)
+	lr_schedule = CosineDecayWithWarmupLR(lr_max=LEARNING_RATE_MAX, lr_min=LEARNING_RATE_MIN, warmup_iter=WARMUP_ITERATIONS, cos_cycle_iters=TOTAL_ITERATIONS)
 	optimizer = AdamW(model, lr_schedule=lr_schedule, beta1=BETA1, beta2=BETA2, weight_decay=WEIGHT_DECAY)
 	loss_function = Z_LossWithSoftmax()
 
 	att_mask = np.triu(np.ones((SEQUENCE_LENGTH, SEQUENCE_LENGTH)), k=1)
 	att_mask = np.where(att_mask == 1, -np.inf, att_mask)
 
-	run = wandb.init(
-		entity="greencode-org-other",
-		project="NumPy GPT Training",
-		name=f"{optimizer.get_name()}_{loss_function.get_name()}_lr{LEARNING_RATE_MAX}_bs{BATCH_SIZE}_ep{EPOCHS}",
-		config={
-			"loss_function": loss_function.get_name(),
-			"optimizer": optimizer.get_name(),
-			"learning_rate_max": LEARNING_RATE_MAX,
-			"learning_rate_min": LEARNING_RATE_MIN,
-			"warmup_iterations": WARMUP_ITERATIONS,
-			"total_iterations": TOTAL_ITERATIONS,
-			"beta1": BETA1,
-			"beta2": BETA2,
-			"weight_decay": WEIGHT_DECAY,
-			"epochs": EPOCHS,
-			"batch_size": BATCH_SIZE,
-			"embedding_dimension": EMBEDDING_DIM,
-			"n_heads": N_HEADS,
-			"n_blocks": N_BLOCKS,
-			"sequence_length": SEQUENCE_LENGTH,
-			"vocab_size": VOCAB_SIZE,
-		},
-	)
-
-	wandb.define_metric("loss", step_metric="iteration")
-	wandb.define_metric("loss_val", step_metric="iteration")
+	# run = wandb.init(
+	# 	entity="greencode-org-other",
+	# 	project="NumPy GPT Training",
+	# 	name=f"{optimizer.get_name()}_{loss_function.get_name()}_lr{LEARNING_RATE_MAX}_bs{BATCH_SIZE}_ep{EPOCHS}",
+	# 	config={
+	# 		"loss_function": loss_function.get_name(),
+	# 		"optimizer": optimizer.get_name(),
+	# 		"learning_rate_max": LEARNING_RATE_MAX,
+	# 		"learning_rate_min": LEARNING_RATE_MIN,
+	# 		"warmup_iterations": WARMUP_ITERATIONS,
+	# 		"total_iterations": TOTAL_ITERATIONS,
+	# 		"beta1": BETA1,
+	# 		"beta2": BETA2,
+	# 		"weight_decay": WEIGHT_DECAY,
+	# 		"epochs": EPOCHS,
+	# 		"batch_size": BATCH_SIZE,
+	# 		"embedding_dimension": EMBEDDING_DIM,
+	# 		"n_heads": N_HEADS,
+	# 		"n_blocks": N_BLOCKS,
+	# 		"sequence_length": SEQUENCE_LENGTH,
+	# 		"vocab_size": VOCAB_SIZE,
+	# 	},
+	# )
 	
 	loss = testing_loss = 0
 	for epoch in range(EPOCHS):
 		for batch_idx, (input_tokens, y_targets) in enumerate(tqdm(training_batches)):
 			# Zero out gradients
 			optimizer.zero_out_gradients()
+			print("hello?")
 
 			# Forward pass
 			logits = model.forward(
@@ -206,20 +215,20 @@ if __name__ == "__main__":
 					testing_loss += loss_function.forward(logits_testing, y_targets_testing)
 				testing_loss = testing_loss / len(testing_batches)
 
-				run.log({"loss_val": testing_loss, "iteration": optimizer.get_iteration()})
+				# run.log({"loss_val": testing_loss, "iteration": optimizer.get_iteration()}, commit=False)
 
 			if batch_idx % 200 == 0:
 				print("Trying out inference")
 				output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=100)
 				print(f"Output: {output}")
 
-			run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr(), "iteration": optimizer.get_iteration()})
+			# run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr(), "iteration": optimizer.get_iteration()})
 
 		random.shuffle(training_batches)
 	
-	joblib.dump(model, 'model_gpt.joblib')
+	# joblib.dump(model, 'model_gpt_overnight.joblib')
 
-	output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=100000)
+	output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=1000)
 
 	with open("data/infinite_shakespeare.txt", "w") as f:
 		f.write(output)

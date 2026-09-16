@@ -1,7 +1,7 @@
 import numpy as np
-from transformer import *
-from optimizer import *
-from data.date_data import *
+from gpt import *
+from src.optimizer import *
+from data.transformer_data.date_data import *
 
 import wandb
 from tqdm import tqdm
