@@ -219,7 +219,7 @@ if __name__ == "__main__":
 
 		random.shuffle(training_batches)
 	
-	joblib.dump(model, 'model_gpt_overnight_all_sheakspear.joblib')
+	joblib.dump(model, 'models/model_AntonGPT_v1_sheakspear.joblib')
 
 	output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=1000)
 

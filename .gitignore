@@ -4,3 +4,4 @@
 /wandb
 /minbpe
 .env
+__pycache__
