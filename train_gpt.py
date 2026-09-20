@@ -1,7 +1,9 @@
+import numpy as np
+
+# other imports to make my life easier
 import wandb
 import joblib
 import random
-import numpy as np
 from tqdm import tqdm
 
 from src.gpt import *
@@ -10,7 +12,7 @@ from src.tokenizer import Tokenizer
 
 # Hyperparameters model
 VOCAB_SIZE = 10_000
-EMBEDDING_DIM = 200
+EMBEDDING_DIM = 256
 N_HEADS = 5
 N_BLOCKS = 5
 SEQUENCE_LENGTH = 128
@@ -24,7 +26,7 @@ WEIGHT_DECAY = 0.1
 
 # Hyperparameters training
 BATCH_SIZE = 64
-EPOCHS = 50
+EPOCHS = 5
 VALIDATION_BATCHES = 4
 
 START_STRING = "\n"
@@ -129,22 +131,14 @@ if __name__ == "__main__":
 
 	print("Encoding tokens!")
 	tokens = np.array(tokenizer.encode(text))
-	print(tokens)
-	print(len(tokens))
-	print("Finished encoding tokens!")
+	print(f"Finished encoding {len(tokens)} tokens!")
 	
 	input_sequences, target_sequences = split_tokens_to_sequences(tokens, SEQUENCE_LENGTH)
-	print(input_sequences)
-	print(target_sequences)
 	training_batches = get_batches(BATCH_SIZE, input_sequences, target_sequences)
-	print(training_batches)
-	print(len(training_batches))
 	random.shuffle(training_batches)
-	print(len(training_batches))
 
 	training_batches = training_batches[VALIDATION_BATCHES:]
 	testing_batches = training_batches[:VALIDATION_BATCHES]
-	print(len(training_batches))
 
 	TOTAL_TRAINING_STEPS = len(training_batches) * EPOCHS
 	WARMUP_ITERATIONS = int(TOTAL_TRAINING_STEPS * 0.03)
@@ -158,36 +152,35 @@ if __name__ == "__main__":
 	att_mask = np.triu(np.ones((SEQUENCE_LENGTH, SEQUENCE_LENGTH)), k=1)
 	att_mask = np.where(att_mask == 1, -np.inf, att_mask)
 
-	# run = wandb.init(
-	# 	entity="greencode-org-other",
-	# 	project="NumPy GPT Training",
-	# 	name=f"{optimizer.get_name()}_{loss_function.get_name()}_lr{LEARNING_RATE_MAX}_bs{BATCH_SIZE}_ep{EPOCHS}",
-	# 	config={
-	# 		"loss_function": loss_function.get_name(),
-	# 		"optimizer": optimizer.get_name(),
-	# 		"learning_rate_max": LEARNING_RATE_MAX,
-	# 		"learning_rate_min": LEARNING_RATE_MIN,
-	# 		"warmup_iterations": WARMUP_ITERATIONS,
-	# 		"total_iterations": TOTAL_ITERATIONS,
-	# 		"beta1": BETA1,
-	# 		"beta2": BETA2,
-	# 		"weight_decay": WEIGHT_DECAY,
-	# 		"epochs": EPOCHS,
-	# 		"batch_size": BATCH_SIZE,
-	# 		"embedding_dimension": EMBEDDING_DIM,
-	# 		"n_heads": N_HEADS,
-	# 		"n_blocks": N_BLOCKS,
-	# 		"sequence_length": SEQUENCE_LENGTH,
-	# 		"vocab_size": VOCAB_SIZE,
-	# 	},
-	# )
+	run = wandb.init(
+		entity="greencode-org-other",
+		project="NumPy GPT Training",
+		name=f"{optimizer.get_name()}_{loss_function.get_name()}_lr{LEARNING_RATE_MAX}_bs{BATCH_SIZE}_ep{EPOCHS}",
+		config={
+			"loss_function": loss_function.get_name(),
+			"optimizer": optimizer.get_name(),
+			"learning_rate_max": LEARNING_RATE_MAX,
+			"learning_rate_min": LEARNING_RATE_MIN,
+			"warmup_iterations": WARMUP_ITERATIONS,
+			"total_iterations": TOTAL_ITERATIONS,
+			"beta1": BETA1,
+			"beta2": BETA2,
+			"weight_decay": WEIGHT_DECAY,
+			"epochs": EPOCHS,
+			"batch_size": BATCH_SIZE,
+			"embedding_dimension": EMBEDDING_DIM,
+			"n_heads": N_HEADS,
+			"n_blocks": N_BLOCKS,
+			"sequence_length": SEQUENCE_LENGTH,
+			"vocab_size": VOCAB_SIZE,
+		},
+	)
 	
 	loss = testing_loss = 0
 	for epoch in range(EPOCHS):
 		for batch_idx, (input_tokens, y_targets) in enumerate(tqdm(training_batches)):
 			# Zero out gradients
 			optimizer.zero_out_gradients()
-			print("hello?")
 
 			# Forward pass
 			logits = model.forward(
@@ -215,18 +208,18 @@ if __name__ == "__main__":
 					testing_loss += loss_function.forward(logits_testing, y_targets_testing)
 				testing_loss = testing_loss / len(testing_batches)
 
-				# run.log({"loss_val": testing_loss, "iteration": optimizer.get_iteration()}, commit=False)
+				run.log({"loss_val": testing_loss, "iteration": optimizer.get_iteration()}, commit=False)
 
 			if batch_idx % 200 == 0:
 				print("Trying out inference")
 				output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=100)
 				print(f"Output: {output}")
 
-			# run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr(), "iteration": optimizer.get_iteration()})
+			run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr(), "iteration": optimizer.get_iteration()})
 
 		random.shuffle(training_batches)
 	
-	# joblib.dump(model, 'model_gpt_overnight.joblib')
+	joblib.dump(model, 'model_gpt_overnight_all_sheakspear.joblib')
 
 	output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=1000)
 

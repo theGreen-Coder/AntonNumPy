@@ -1,10 +1,13 @@
 import numpy as np
-from gpt import *
-from src.optimizer import *
-from data.transformer_data.date_data import *
 
+# other imports to make my life easier
 import wandb
 from tqdm import tqdm
+
+from transformer import Transformer
+from gpt import Z_LossWithSoftmax, CrossEntropyWithSoftmax
+from src.optimizer import *
+from data.transformer_data.date_data import *
 
 # Hyperparameters
 VOCAB_SIZE = 131
@@ -83,7 +86,7 @@ if __name__ == "__main__":
 	TOTAL_ITERATIONS = int(TOTAL_TRAINING_STEPS * 0.8)
 
 	model = Transformer(VOCAB_SIZE, blocks=N_BLOCKS, dim_model=EMBEDDING_DIM, n_heads=N_HEADS, ln_position="pre")
-	lr_schedule = CosineDecayWithWarmupLR(lr_max=LEARNING_RATE_MAX, lr_min=LEARNING_RATE_MIN, warmup_iter=WARMUP_ITERATIONS, total_iter=TOTAL_ITERATIONS)
+	lr_schedule = CosineDecayWithWarmupLR(lr_max=LEARNING_RATE_MAX, lr_min=LEARNING_RATE_MIN, warmup_iter=WARMUP_ITERATIONS, cos_cycle_iters=TOTAL_ITERATIONS)
 	optimizer = AdamW(model, lr_schedule=lr_schedule, beta1=BETA1, beta2=BETA2, weight_decay=WEIGHT_DECAY)
 	loss_function = Z_LossWithSoftmax()
 

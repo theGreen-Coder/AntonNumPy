@@ -1,5 +1,5 @@
 import numpy as np
-from .gpt import Linear, MultiHeadAttention, LayerNorm, FeedForwardNetwork, EmbeddingLayer, PositionalEncodings, CrossEntropyWithSoftmax, Z_LossWithSoftmax
+from gpt import Linear, MultiHeadAttention, LayerNorm, FeedForwardNetwork, EmbeddingLayer, PositionalEncodings, CrossEntropyWithSoftmax, Z_LossWithSoftmax
 
 class CrossAttention(MultiHeadAttention):
 	def __init__(self, dim_in, dim_out, n_heads):

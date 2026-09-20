@@ -2,7 +2,7 @@ import unittest
 import numpy as np
 np.random.seed(41)
 
-from src.gpt import GPT, Z_LossWithSoftmax, CrossEntropyWithSoftmax
+from gpt import GPT, Z_LossWithSoftmax, CrossEntropyWithSoftmax
 
 TEST_BATCH_SIZE = 7
 TEST_N_CLASSES = 10

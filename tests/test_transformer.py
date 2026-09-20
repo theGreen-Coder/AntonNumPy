@@ -2,9 +2,8 @@ import unittest
 import numpy as np
 np.random.seed(41)
 
-from src.transformer import Transformer
-from src.gpt import Z_LossWithSoftmax, CrossEntropyWithSoftmax
-from test_gpt import print_params_from_state_dict, calculate_numerical_gradients
+from transformer import Transformer
+from gpt import Z_LossWithSoftmax, CrossEntropyWithSoftmax
 
 TEST_BATCH_SIZE = 7
 TEST_N_CLASSES = 10
@@ -63,6 +62,63 @@ class TransformerTest(unittest.TestCase):
 		print("Printing Transformer Parameters!")
 		test_print = self.transformer.get_params()
 		print_params_from_state_dict(test_print, test_fn=testing_function)
+
+# fyi I used AI for the tree formatting (I couldn't be asked)
+def print_params_from_state_dict(l, test_fn = None):
+	assert isinstance(l, list)
+	stack = []
+	root_sibling_counts = {}
+	
+	for i, elem in enumerate(reversed(l)):
+		is_last = (i == 0) 
+		stack.append((elem, "", is_last, root_sibling_counts))
+
+	while len(stack) > 0:
+		elem, prefix, is_last, sibling_counts = stack.pop()
+
+		name = elem["layer_name"]
+		sibling_counts[name] = sibling_counts.get(name, 0) + 1
+		full_name = name + "_" + str(sibling_counts[name])
+
+		pointer = "└── " if is_last else "├── "
+
+		test_result = ""
+		if test_fn is not None and elem["layer_parameters"]:
+			params, params_grad = elem["layer_parameters"]
+			try:
+				test_fn(params, params_grad)
+				test_result = " ✅"
+			except AssertionError:
+				test_result = " ❌"
+
+		print(prefix + pointer + full_name + test_result)
+
+		if elem.get("children") is not None:
+			next_prefix = prefix + ("    " if is_last else "│   ")
+			child_sibling_counts = {}
+			
+			for i, child in enumerate(reversed(elem["children"])):
+				child_is_last = (i == 0)
+				stack.append((child, next_prefix, child_is_last, child_sibling_counts))
+
+def calculate_numerical_gradients(grads, input, to_change, labels, fn_forward, epsilon=1e-5):
+	# Numerical gradients
+	n_grad = np.zeros_like(grads)
+
+	for idx, true_value in np.ndenumerate(to_change):
+		to_change[idx] = true_value + epsilon
+		grad_plus = fn_forward(input, labels)
+
+		to_change[idx] = true_value - epsilon
+		grad_minus = fn_forward(input, labels)
+
+		tmp_grad = (grad_plus - grad_minus) / (2*epsilon)
+
+		n_grad[idx] = tmp_grad.item()
+
+		to_change[idx] = true_value
+	
+	return n_grad
 
 if __name__ == "__main__":
 	unittest.main()
