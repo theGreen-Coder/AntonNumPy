@@ -2,7 +2,6 @@ import numpy as np
 
 # other imports to make my life easier
 import wandb
-import joblib
 import random
 from tqdm import tqdm
 
@@ -12,7 +11,7 @@ from src.tokenizer import Tokenizer
 
 # Hyperparameters model
 VOCAB_SIZE = 10_000
-EMBEDDING_DIM = 256
+EMBEDDING_DIM = 200
 N_HEADS = 5
 N_BLOCKS = 5
 SEQUENCE_LENGTH = 128
@@ -26,7 +25,7 @@ WEIGHT_DECAY = 0.1
 
 # Hyperparameters training
 BATCH_SIZE = 64
-EPOCHS = 5
+EPOCHS = 50
 VALIDATION_BATCHES = 4
 
 START_STRING = "\n"
@@ -124,8 +123,8 @@ if __name__ == "__main__":
 		text = f.read()
 
 	tokenizer = Tokenizer.from_files(
-		vocab_path="tokenizers/shakespear10k_vocab.json", 
-		merges_path="tokenizers/shakespear10k_merges.json", 
+		vocab_path="models/tokenizers/shakespear10k_vocab.json", 
+		merges_path="models/tokenizers/shakespear10k_merges.json", 
 		special_tokens=["<|endoftext|>"]
 	)
 
@@ -211,15 +210,15 @@ if __name__ == "__main__":
 				run.log({"loss_val": testing_loss, "iteration": optimizer.get_iteration()}, commit=False)
 
 			if batch_idx % 200 == 0:
-				print("Trying out inference")
+				print("Testing out inference")
 				output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=100)
-				print(f"Output: {output}")
+				print(output)
 
 			run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr(), "iteration": optimizer.get_iteration()})
 
 		random.shuffle(training_batches)
-	
-	joblib.dump(model, 'models/model_AntonGPT_v1_sheakspear.joblib')
+
+	model.save_model("models/model_AntonGPT_v1_sheakspear.npz")
 
 	output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=1000)
 

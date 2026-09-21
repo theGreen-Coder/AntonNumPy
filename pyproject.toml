@@ -5,7 +5,6 @@ description = "AntonGPT_v1"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "joblib>=1.6.0",
     "numpy>=2.4",
     "pytest>=9.1.1",
     "regex>=2026.3.32",

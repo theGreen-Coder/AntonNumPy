@@ -452,12 +452,6 @@ class GPT:
 		self.final_linear = Linear(dim_model, self.vocab_size)
 		self.loss_function = CrossEntropyWithSoftmax()
 	
-	def get_params(self):
-		decoder_dict = {"layer_name": "Decoder", "layer_parameters": None, 
-			"children": [self.embedding_decoder.get_params()] + [dec.get_params() for dec in self.decoder_blocks]}
-		
-		return [decoder_dict, self.final_layernorm.get_params(), self.final_linear.get_params()]
-	
 	def forward(self, input_tokens_decoder, mask_attention = None, padding_mask = None):
 		# Decoder forward
 		out_d = self.embedding_decoder.forward(input_tokens_decoder)
@@ -485,3 +479,72 @@ class GPT:
 		grad = self.embedding_decoder.backward(grad)
 
 		return grad
+
+	def get_params(self):
+		decoder_dict = {"layer_name": "Decoder", "layer_parameters": None, 
+			"children": [self.embedding_decoder.get_params()] + [dec.get_params() for dec in self.decoder_blocks]}
+		
+		return [decoder_dict, self.final_layernorm.get_params(), self.final_linear.get_params()]
+
+	def save_model(self, str_file_path):
+		state_dict = self.get_params()
+		params = {}
+
+		stack = []
+		root_sibling_counts = {}
+		for i, elem in enumerate(reversed(state_dict)):
+			is_last = (i == 0) 
+			stack.append((elem, "", is_last, root_sibling_counts))
+
+		while len(stack) > 0:
+			elem, prefix, is_last, sibling_counts = stack.pop()
+
+			name = elem["layer_name"]
+			sibling_counts[name] = sibling_counts.get(name, 0) + 1
+			full_name = name + "_" + str(sibling_counts[name])
+
+			if elem["layer_parameters"] is not None:
+				params[prefix + full_name] = elem["layer_parameters"][0].copy()
+				print(f"Saving {prefix + full_name}")
+
+			if elem.get("children") is not None:
+				next_prefix = prefix + full_name + "."
+				child_sibling_counts = {}
+				
+				for i, child in enumerate(reversed(elem["children"])):
+					child_is_last = (i == 0)
+					stack.append((child, next_prefix, child_is_last, child_sibling_counts))
+
+		np.savez(str_file_path, **params)
+
+	def load_model(self, str_file_path):
+		state_dict = self.get_params()
+		params = np.load(str_file_path)
+
+		stack = []
+		root_sibling_counts = {}
+		for i, elem in enumerate(reversed(state_dict)):
+			is_last = (i == 0) 
+			stack.append((elem, "", is_last, root_sibling_counts))
+
+		while len(stack) > 0:
+			elem, prefix, is_last, sibling_counts = stack.pop()
+
+			name = elem["layer_name"]
+			sibling_counts[name] = sibling_counts.get(name, 0) + 1
+			full_name = name + "_" + str(sibling_counts[name])
+
+			if elem["layer_parameters"] is not None:
+				p = params[prefix + full_name]
+				theta, theta_grad = elem["layer_parameters"]
+				theta[:] = p
+				theta_grad[:] = 0
+				print(f"Loading {prefix + full_name}")
+
+			if elem.get("children") is not None:
+				next_prefix = prefix + full_name + "."
+				child_sibling_counts = {}
+				
+				for i, child in enumerate(reversed(elem["children"])):
+					child_is_last = (i == 0)
+					stack.append((child, next_prefix, child_is_last, child_sibling_counts))
