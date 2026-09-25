@@ -1,34 +1,56 @@
 import numpy as np
 
+class Softmax:
+	def __init__(self):
+		self.softmax_out = None
+	
+	def forward(self, inputs):
+		# Softmax is shift-invariant so we substract max_logit for numerical stability
+		max_logit = np.max(inputs, axis=-1, keepdims=True)
+		
+		# Softmax output
+		softmax_out = np.exp(inputs - max_logit) / np.sum(np.exp(inputs - max_logit), axis=-1, keepdims=True)
+		self.softmax_out = softmax_out
+
+		return softmax_out
+	
+	def backward(self, prev_grad):
+		return prev_grad * self.softmax_out - self.softmax_out * np.sum(self.softmax_out * prev_grad, axis=-1, keepdims=True)
+
 class CrossEntropyWithSoftmax:
 	def __init__(self):
+		self.softmax = Softmax()
 		self.softmax_out = None
 	
 	def forward(self, logits, labels):
 		assert len(logits.shape) == 3
 		B, T, V = logits.shape
 
-		out_flat = np.reshape(logits, (B * T, V))
+		logits_flat = np.reshape(logits, (B * T, V))
 		labels_flat = np.reshape(labels, (B * T))
 
-		# Softmax is shift-invariant so we substract max_logit for numerical stability
-		max_logit = np.max(out_flat, axis=-1, keepdims=True)
-		
-		# Softmax output
-		softmax_out = np.exp(out_flat - max_logit) / np.sum(np.exp(out_flat - max_logit), axis=-1, keepdims=True)
-		self.softmax_out = softmax_out
+		# Numerically stable cross entropy loss
+		# cool explanation: https://jaykmody.com/blog/stable-softmax/
+		max_float = np.max(logits_flat, axis=-1, keepdims=True)
+		diff = logits_flat - max_float
+
+		lse = max_float + np.log(np.sum(np.exp(diff), axis=-1, keepdims=True))
+		log_softmax = np.expand_dims(logits_flat[np.arange(B * T), labels_flat], axis=-1) - lse
+
+		self.lse = lse
+		self.logits_flat = logits_flat
 		self.labels_flat = labels_flat
 		self.B = B
 		self.T = T
 		self.V = V
 
-		# Cross-entropy loss per sample
-		return -np.sum((np.log(softmax_out[np.arange(B * T), labels_flat] + 1e-9))) / out_flat.shape[0]
+		return -np.sum(log_softmax) / logits_flat.shape[0]
 	
 	def backward(self):
 		# Analytically derived gradient of cross entropy + softmax combined
-		self.softmax_out[np.arange(self.B * self.T), self.labels_flat] -= 1
-		grad = self.softmax_out / (self.B * self.T)
+		grad = np.exp(self.logits_flat - self.lse)
+		grad[np.arange(self.B * self.T), self.labels_flat] -= 1
+		grad /= self.B * self.T
 
 		return np.reshape(grad, (self.B, self.T, self.V))
 	
@@ -39,40 +61,39 @@ class Z_LossWithSoftmax:
 	def __init__(self, alpha = 1e-4):
 		self.alpha = alpha
 		self.log_softmax_z = None
-		self.softmax_out = None
 	
 	def forward(self, logits, labels):
 		assert len(logits.shape) == 3
 		B, T, V = logits.shape
 
-		out_flat = np.reshape(logits, (B * T, V))
+		logits_flat = np.reshape(logits, (B * T, V))
 		labels_flat = np.reshape(labels, (B * T))
 
-		# Softmax is shift-invariant so we substract max_logit for numerical stability
-		max_logit = np.max(out_flat, axis=-1, keepdims=True)
-		
-		# Softmax output
-		exp_shifted = np.exp(out_flat - max_logit)
-		denominator = np.sum(exp_shifted, axis=-1, keepdims=True)
-		softmax_out = exp_shifted / denominator
+		# Same Cross-Entropy Loss as before
+		max_float = np.max(logits_flat, axis=-1, keepdims=True)
+		diff = logits_flat - max_float
 
-		self.log_softmax_z = np.log(denominator + 1e-9) + max_logit
-		self.softmax_out = softmax_out
+		lse = max_float + np.log(np.sum(np.exp(diff), axis=-1, keepdims=True))
+		log_softmax = np.expand_dims(logits_flat[np.arange(B * T), labels_flat], axis=-1) - lse
+
+		# Cross-entropy loss per sample
+		loss_ce = -np.sum(log_softmax)
+		loss_z = np.sum(self.alpha * np.square(lse))
+
+		self.lse = lse
+		self.logits_flat = logits_flat
 		self.labels_flat = labels_flat
 		self.B = B
 		self.T = T
 		self.V = V
 
-		# Cross-entropy loss per sample
-		loss_ce = -np.sum((np.log(softmax_out[np.arange(B * T), labels_flat] + 1e-9)))
-		loss_z = np.sum(self.alpha * np.square(self.log_softmax_z))
-		return (loss_ce + loss_z) / out_flat.shape[0]
+		return (loss_ce + loss_z) / logits_flat.shape[0]
 	
 	def backward(self):
 		# Analytically derived gradient of cross entropy + softmax combined
-		grad = self.softmax_out * (1 + 2 * self.alpha * self.log_softmax_z)
+		grad = np.exp(self.logits_flat - self.lse) * (1 + 2 * self.alpha * self.lse)
 		grad[np.arange(self.B * self.T), self.labels_flat] -= 1
-		grad = grad / (self.B * self.T)
+		grad /= self.B * self.T
 		
 		return np.reshape(grad, (self.B, self.T, self.V))
 	
@@ -216,23 +237,6 @@ class LayerNorm:
 					{"layer_name": "bias", "layer_parameters": (self.bias, self.grad_bias), "children": None}
 				]
 			}
-	
-class Softmax:
-	def __init__(self):
-		self.softmax_out = None
-	
-	def forward(self, inputs):
-		# Softmax is shift-invariant so we substract max_logit for numerical stability
-		max_logit = np.max(inputs, axis=-1, keepdims=True)
-		
-		# Softmax output
-		softmax_out = np.exp(inputs - max_logit) / np.sum(np.exp(inputs - max_logit), axis=-1, keepdims=True)
-		self.softmax_out = softmax_out
-
-		return softmax_out
-	
-	def backward(self, prev_grad):
-		return prev_grad * self.softmax_out - self.softmax_out * np.sum(self.softmax_out * prev_grad, axis=-1, keepdims=True)
 
 class MultiHeadAttention:
 	def __init__(self, dim_in, dim_out, n_heads):
