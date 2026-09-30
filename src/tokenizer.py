@@ -384,4 +384,4 @@ if __name__ == "__main__":
 	print(tokenizer.encode(text[:100]))
 
 	# Export so you can see all the merges and token IDs (imo this is really interesting)
-	tokenizer.export_to_files(vocab_path="models/tokenizers/shakespear10k_vocab.json", merges_path="models/tokenizers/shakespear10k_merges.json", user_friendly=True)
+	tokenizer.export_to_files(vocab_path="models/tokenizers/shakespeare10k_vocab.json", merges_path="models/tokenizers/shakespeare10k_merges.json", user_friendly=True)

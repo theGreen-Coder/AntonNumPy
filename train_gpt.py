@@ -17,7 +17,7 @@ N_BLOCKS = 5
 SEQUENCE_LENGTH = 128
 
 # Hyperparameters optimization
-LEARNING_RATE_MAX = 0.002
+LEARNING_RATE_MAX = 0.001
 LEARNING_RATE_MIN = 0.0001
 BETA1 = 0.9
 BETA2 = 0.95
@@ -25,8 +25,8 @@ WEIGHT_DECAY = 0.1
 
 # Hyperparameters training
 BATCH_SIZE = 64
-EPOCHS = 50
-VALIDATION_BATCHES = 4
+EPOCHS = 75
+VALIDATION_BATCHES = 10
 
 START_STRING = "\n"
 
@@ -123,8 +123,8 @@ if __name__ == "__main__":
 		text = f.read()
 
 	tokenizer = Tokenizer.from_files(
-		vocab_path="models/tokenizers/shakespear10k_vocab.json", 
-		merges_path="models/tokenizers/shakespear10k_merges.json", 
+		vocab_path="models/tokenizers/shakespeare10k_vocab.json", 
+		merges_path="models/tokenizers/shakespeare10k_merges.json", 
 		special_tokens=["<|endoftext|>"]
 	)
 
@@ -136,8 +136,8 @@ if __name__ == "__main__":
 	training_batches = get_batches(BATCH_SIZE, input_sequences, target_sequences)
 	random.shuffle(training_batches)
 
-	training_batches = training_batches[VALIDATION_BATCHES:]
 	testing_batches = training_batches[:VALIDATION_BATCHES]
+	training_batches = training_batches[VALIDATION_BATCHES:]
 
 	TOTAL_TRAINING_STEPS = len(training_batches) * EPOCHS
 	WARMUP_ITERATIONS = int(TOTAL_TRAINING_STEPS * 0.03)
@@ -176,7 +176,7 @@ if __name__ == "__main__":
 	)
 	
 	loss = testing_loss = 0
-	for epoch in range(EPOCHS):
+	for epoch in range(EPOCHS+50):
 		for batch_idx, (input_tokens, y_targets) in enumerate(tqdm(training_batches)):
 			# Zero out gradients
 			optimizer.zero_out_gradients()
@@ -200,6 +200,7 @@ if __name__ == "__main__":
 					f" | Train Loss: {loss:.2f}")
 			
 			if batch_idx % 50 == 0:
+				testing_loss = 0.0
 				for _, (input_tokens_testing, y_targets_testing) in enumerate(testing_batches):
 					logits_testing = model.forward(
 						input_tokens_decoder=input_tokens_testing,
@@ -216,9 +217,12 @@ if __name__ == "__main__":
 
 			run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr(), "iteration": optimizer.get_iteration()})
 
+		if epoch % 25 == 0:
+			model.save_model(f"models/model_AntonGPT_v1_shakespeare_epoch{epoch}.npz")
+
 		random.shuffle(training_batches)
 
-	model.save_model("models/model_AntonGPT_v1_sheakspear.npz")
+	model.save_model("models/model_AntonGPT_v1_shakespeare_final.npz")
 
 	output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=1000)
 

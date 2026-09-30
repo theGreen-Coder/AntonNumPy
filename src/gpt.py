@@ -524,6 +524,7 @@ class GPT:
 	def load_model(self, str_file_path):
 		state_dict = self.get_params()
 		params = np.load(str_file_path)
+		total_params = 0
 
 		stack = []
 		root_sibling_counts = {}
@@ -543,6 +544,7 @@ class GPT:
 				theta, theta_grad = elem["layer_parameters"]
 				theta[:] = p
 				theta_grad[:] = 0
+				total_params += p.size
 				print(f"Loading {prefix + full_name}")
 
 			if elem.get("children") is not None:
@@ -552,3 +554,5 @@ class GPT:
 				for i, child in enumerate(reversed(elem["children"])):
 					child_is_last = (i == 0)
 					stack.append((child, next_prefix, child_is_last, child_sibling_counts))
+
+		print(f"Total parameters: {total_params}")
