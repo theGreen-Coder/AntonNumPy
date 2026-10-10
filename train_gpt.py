@@ -11,17 +11,18 @@ from src.tokenizer import Tokenizer
 
 # Hyperparameters model
 VOCAB_SIZE = 10_000
-EMBEDDING_DIM = 200
-N_HEADS = 5
 N_BLOCKS = 5
+N_HEADS = 5
+WEIGHT_DECAY = 0.1
 SEQUENCE_LENGTH = 128
+EMBEDDING_DIM = 200
 
 # Hyperparameters optimization
 LEARNING_RATE_MAX = 0.001
 LEARNING_RATE_MIN = 0.0001
 BETA1 = 0.9
 BETA2 = 0.95
-WEIGHT_DECAY = 0.1
+
 
 # Hyperparameters training
 BATCH_SIZE = 64
@@ -208,18 +209,18 @@ if __name__ == "__main__":
 					testing_loss += loss_function.forward(logits_testing, y_targets_testing)
 				testing_loss = testing_loss / len(testing_batches)
 
-				run.log({"loss_val": testing_loss, "iteration": optimizer.get_iteration()}, commit=False)
+				run.log({"loss_val": testing_loss, "iteration": optimizer.get_iteration(), "epoch": epoch}, commit=False)
 
 			if batch_idx % 200 == 0:
 				print("Testing out inference")
 				output = sample_inference(START_STRING, model, tokenizer=tokenizer, seq_len=SEQUENCE_LENGTH, max_tokens=100)
 				print(output)
 
+			if batch_idx % 500 == 0:
+				model.save_model(f"models/model_AntonGPT_v1_shakespeare_iteration_{optimizer.get_iteration()}.npz")
+
 			run.log({"loss": loss, "gradient_norm": gradient_norm, "learning_rate": lr_schedule.get_last_lr(), "iteration": optimizer.get_iteration()})
-
-		if epoch % 25 == 0:
-			model.save_model(f"models/model_AntonGPT_v1_shakespeare_epoch{epoch}.npz")
-
+		
 		random.shuffle(training_batches)
 
 	model.save_model("models/model_AntonGPT_v1_shakespeare_final.npz")
