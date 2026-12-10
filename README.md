@@ -1,10 +1,10 @@
 # AntonNumPy
-I'm building a small GPT to raise money for cancer research. This is the first repository to learn how to do it. This repo can replicate and train a GPT from scratch in NumPy (albeit very slowly).
+I'm building a small GPT to raise money for cancer research. This is my first repository for learning how to do it. This repo replicates and trains a GPT from scratch in NumPy (albeit very slowly).
 
 ![til](./assets/support.gif)
 
 ## Donate
-This is part of [YouTube series](https://www.youtube.com/@Green-Code/) on building AntonGPT, a 1B parameter model (hopefully) from scratch. The goal of the series is to raise money for cancer research. If you find this useful and you want to be awesome, donate here: [FUNDRAISER](https://www.gofundme.com/f/im-funraising-money-for-cancer-research)
+This is part of the [YouTube series](https://www.youtube.com/@Green-Code/) on building AntonGPT, a 1B-parameter model (hopefully) from scratch. The goal of the series is to raise money for cancer research. If you find this useful and you want to be awesome, donate here: [FUNDRAISER](https://www.gofundme.com/f/im-funraising-money-for-cancer-research)
 
 This repo covers [Episode 1](https://www.youtube.com/@Green-Code/) and [Episode 2](https://www.youtube.com/@Green-Code/).
 
@@ -29,21 +29,21 @@ Even though this repo is mainly about building a GPT from scratch, the way I got
 Input: 20/05/1592, Target: twentieth of May, 1592
 ```
 
-This took me down a rabbit hole where I implemented the Adam optimizer and I searched for the best hyperparameters. 
+This took me down a rabbit hole where I implemented the Adam optimizer, and I searched for the best hyperparameters. 
 
-Then, I decided to give GPT a go. And it was pretty easy. Just switch around and delete some stuff, and it's pretty easy to get a GPT
+Then, I decided to give GPT a go. And it was pretty easy to go from a transformer to GPT.
 
 And that's how I ended up training a GPT on everything Shakespeare ever wrote.
 
-To do my own GPT from scratch in NumPy, I also had to double-check that my calculations were correct. For that, I used gradient checking, which was incredibly useful.
+To build my own GPT from scratch in NumPy, I also had to double-check my calculations. For that, I used gradient checking, which was incredibly useful.
 
 To run the tests:
 ```bash
 uv run pytest -v -s
 ```
-Note: this will run both gradient-checking calculations for a GPT and a vanilla Transformer model.
+Note: This will run gradient-checking calculations for both a GPT and a vanilla Transformer model.
 
 ## License
-This project is under the [MIT license](LICENSE). This is an open-source project, so feel free to play around, and modify as much code as you want :)
+This project is under the [MIT license](LICENSE). This is an open-source project, so feel free to play around and modify as much code as you want :)
 
 Happy coding!!
