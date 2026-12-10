@@ -4,9 +4,18 @@ I'm building a small GPT to raise money for cancer research. This is the first r
 ![til](./assets/support.gif)
 
 ## Donate
-This is part of [YouTube series](https://www.youtube.com/@Green-Code/) on building AntonGPT, a 1B parameter model (hopefully) from scratch. The goal of the series is to raise money for cancer research. If you find this useful and you want to be awesome, donate here: [FUNDRAISER](https://www.gofundme.com/f/im-funraising-money-for-cancer-research)
+This is part of [YouTube series](https://www.youtube.com/playlist?list=PLDPyAkSf074w) on building AntonGPT, a 1B parameter model (hopefully) from scratch. The goal of the series is to raise money for cancer research. If you find this useful and you want to be awesome, donate here: [FUNDRAISER](https://www.gofundme.com/f/im-funraising-money-for-cancer-research)
 
-This repo covers [Episode 1](https://www.youtube.com/@Green-Code/) and [Episode 2](https://www.youtube.com/@Green-Code/).
+This repo covers [Episode 1](https://www.youtube.com/watch?v=s9w3gtgvNSU&list=PLDPyAkSf074w) and [Episode 2](https://www.youtube.com/watch?v=vKdKtxpfvIc&list=PLDPyAkSf074w).
+
+## Sponsors
+
+![til](./assets/series_sponsors.png)
+
+Huge thanks to:
+
+- [Modal](https://modal.com/) for donating $15k to the fundraiser and giving me $5k in compute credits for the series. Also, I want to thank them for being so awesome and so patient with me.
+- [Deep-ML.com](https://www.deep-ml.com/) for donating $6.5k to the fundraiser and also for being awesome (thank you Moe).
 
 ## Philosophy
 The philosophy of this project is to do everything from scratch (to learn as much as possible). That's why I implemented everything in NumPy (the most popular Python numerical library). All [my own layers](src/gpt.py), [my own optimizers](src/optimizer.py) and [training](train_gpt.py).
